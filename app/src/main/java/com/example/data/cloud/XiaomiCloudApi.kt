@@ -136,55 +136,51 @@ class XiaomiCloudApi(
     suspend fun fetchMissTicket(
         session: XiaomiSession,
         did: String,
+        deviceToken: String = "",
+        onAttemptTrace: ((step: String, code: String, durMs: Long) -> Unit)? = null,
     ): Result<MissTicket> = withContext(Dispatchers.IO) {
         try {
             val keyPair = X25519.generateKeyPair()
             val clientPubHex = HexCodec.encode(keyPair.publicKey)
-            val payload = buildJsonObject {
-                put("did", did)
-                put("app_pubkey", clientPubHex)
-                put("support_vendor", "CS2")
-                put("support_encrypt", 1)
-            }.toString()
-            val respObj = signedPost(session, PATH_MISS_GET_VENDOR, payload)
-            val resultObj = respObj["result"]?.jsonObject
-                ?: return@withContext Result.failure(IOException("Missing MISS vendor payload"))
-
-            val p2pId = resultObj["p2p_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val vendor = resultObj["vendor"]?.jsonPrimitive?.contentOrNull?.lowercase() ?: "cs2"
-            val port = resultObj["port"]?.jsonPrimitive?.intOrNull ?: 32108
-            val camPubHex = resultObj["public_key"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val signHex = resultObj["sign"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val crcKey = resultObj["crc_key"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val license = resultObj["license"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val initString = resultObj["init_string"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val expireTime = resultObj["expire_time"]?.jsonPrimitive?.longOrNull ?: 0L
-
-            if (p2pId.isBlank() || camPubHex.length != 64) {
-                return@withContext Result.failure(IOException("Invalid MISS ticket fields"))
-            }
-            val camPubBytes = HexCodec.decode(camPubHex)
-            val sharedSecret = X25519.scalarMult(keyPair.privateKey, camPubBytes)
-            val sessionKey = HSalsa20.deriveSessionKey(sharedSecret)
-
-            Result.success(
-                MissTicket(
-                    did = did,
-                    p2pId = p2pId,
-                    vendor = vendor,
-                    port = port,
-                    cameraPublicKeyHex = camPubHex,
-                    clientPrivateKeyHex = HexCodec.encode(keyPair.privateKey),
-                    clientPublicKeyHex = clientPubHex,
-                    sessionKeyHex = HexCodec.encode(sessionKey),
-                    signHex = signHex,
-                    crcKey = crcKey,
-                    license = license,
-                    initString = initString,
-                    expireTimeEpochSec = expireTime,
-                    fetchedAtEpochMs = System.currentTimeMillis(),
-                ),
+            val reqKeyHex = HexCodec.encode(ByteArray(16).also { random.nextBytes(it) })
+            val attempts = buildMissVendorAttempts(
+                did = did,
+                clientPubHex = clientPubHex,
+                reqKeyHex = reqKeyHex,
+                deviceToken = deviceToken,
             )
+
+            var lastError: Exception? = null
+            for (attempt in attempts) {
+                val t0 = System.currentTimeMillis()
+                try {
+                    val respObj = signedPost(session, attempt.path, attempt.payloadJson)
+                    val dur = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
+                    val ticket = parseMissTicketResponse(
+                        did = did,
+                        clientPubHex = clientPubHex,
+                        clientPrivKey = keyPair.privateKey,
+                        respObj = respObj,
+                    )
+                    onAttemptTrace?.invoke("ticket_ok", "${attempt.label}_${ticket.vendor}", dur)
+                    return@withContext Result.success(ticket)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: CloudAuthExpiredException) {
+                    throw e
+                } catch (e: Exception) {
+                    val dur = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
+                    lastError = e
+                    val invalidParam = isInvalidParamError(e)
+                    val attemptCode = extractAttemptTraceCode(attempt.label, e)
+                    onAttemptTrace?.invoke("ticket_try", attemptCode, dur)
+                    if (!invalidParam) {
+                        break
+                    }
+                }
+            }
+            val err = lastError ?: IOException("MISS ticket negotiation failed")
+            Result.failure(IOException(LogSanitizer.sanitize("MISS ticket error: ${err.message}")))
         } catch (e: CancellationException) {
             throw e
         } catch (e: CloudAuthExpiredException) {
@@ -297,7 +293,10 @@ class XiaomiCloudApi(
             throw CloudAuthExpiredException()
         }
         if (code != 0) {
-            val msg = sanitizeErrorSnippet(parsed["message"]?.jsonPrimitive?.contentOrNull.orEmpty())
+            val rawMsg = parsed["message"]?.jsonPrimitive?.contentOrNull
+                ?: parsed["desc"]?.jsonPrimitive?.contentOrNull
+                ?: ""
+            val msg = sanitizeErrorSnippet(rawMsg)
             val suffix = if (msg.isNotEmpty()) ": $msg" else ""
             throw IOException("Cloud API code=$code$suffix".take(MAX_ERROR_CHARS))
         }
@@ -309,11 +308,158 @@ class XiaomiCloudApi(
         private const val PATH_DEVICE_LIST_PAGE = "/app/v2/home/device_list_page"
         private const val PATH_DEVICE_LIST_LEGACY = "/home/device_list"
         private const val PATH_MISS_GET_VENDOR = "/app/v2/device/miss_get_vendor"
+        private const val PATH_HOME_RPC_PREFIX = "/app/home/rpc/"
+        private const val MISS_VERSION = "3.2.7.0"
         private const val MAX_DEVICE_PAGES = 10
         private const val MAX_ERROR_CHARS = 80
+        private val SAFE_DID_REGEX = Regex("""^[A-Za-z0-9._-]+$""")
+        private val INVALID_PARAM_CODE_REGEX = Regex("""code=-6(?:\D|$)""")
+        private val CODE_REGEX = Regex("""code=(-?\d+)""")
         const val USER_AGENT =
             "Android-14-10.5.201-Redmi-MiCamTV APP/com.xiaomi.mihome APPV/10.5.201"
         private val errorJson = Json { ignoreUnknownKeys = true }
+
+        data class MissVendorAttempt(
+            val label: String,
+            val path: String,
+            val payloadJson: String,
+        )
+
+        /**
+         * Builds ordered MISS vendor negotiation payloads. Subsequent variants are only attempted
+         * when Xiaomi Cloud rejects the preceding request with `code=-6` (invalid parameter).
+         */
+        fun buildMissVendorAttempts(
+            did: String,
+            clientPubHex: String,
+            reqKeyHex: String,
+            deviceToken: String = "",
+        ): List<MissVendorAttempt> {
+            val v2PubKey = buildJsonObject {
+                put("did", did)
+                put("public_key", clientPubHex)
+                if (deviceToken.isNotBlank()) put("token", deviceToken)
+                put("support_vendors", "CS2")
+                put("p2pkey_version", 1)
+                put("req_key", reqKeyHex)
+                put("miss_version", MISS_VERSION)
+            }.toString()
+
+            val v2AppPubKey = buildJsonObject {
+                put("did", did)
+                put("app_pubkey", clientPubHex)
+                put("support_vendors", "CS2")
+                put("miss_version", MISS_VERSION)
+            }.toString()
+
+            val v2TutkCs2 = buildJsonObject {
+                put("did", did)
+                put("app_pubkey", clientPubHex)
+                put("support_vendor", "TUTK_CS2_MTP")
+                put("support_encrypt", 1)
+            }.toString()
+
+            val list = mutableListOf(
+                MissVendorAttempt("v2_pub", PATH_MISS_GET_VENDOR, v2PubKey),
+                MissVendorAttempt("v2_app", PATH_MISS_GET_VENDOR, v2AppPubKey),
+                MissVendorAttempt("v2_tutk", PATH_MISS_GET_VENDOR, v2TutkCs2),
+            )
+
+            if (SAFE_DID_REGEX.matches(did)) {
+                val rpcPayload = buildJsonObject {
+                    put("id", 1)
+                    put("method", "_sync.miss_get_vendor")
+                    put(
+                        "params",
+                        buildJsonObject {
+                            put("public_key", clientPubHex)
+                            if (deviceToken.isNotBlank()) put("token", deviceToken)
+                            put("support_vendors", "CS2")
+                            put("p2pkey_version", 1)
+                            put("req_key", reqKeyHex)
+                            put("miss_version", MISS_VERSION)
+                        },
+                    )
+                }.toString()
+                list.add(MissVendorAttempt("rpc_sync", "$PATH_HOME_RPC_PREFIX$did", rpcPayload))
+            }
+            return list
+        }
+
+        /**
+         * Parses a MISS vendor response from either `/app/v2/device/miss_get_vendor` or
+         * `_sync.miss_get_vendor` RPC, supporting known field aliases without logging secrets.
+         */
+        fun parseMissTicketResponse(
+            did: String,
+            clientPubHex: String,
+            clientPrivKey: ByteArray,
+            respObj: JsonObject,
+        ): MissTicket {
+            val rawResult = respObj["result"]?.jsonObject
+                ?: throw IOException("Missing MISS vendor payload")
+            val resultObj = rawResult["vendor_info"]?.jsonObject
+                ?: rawResult["data"]?.jsonObject
+                ?: rawResult
+
+            val p2pId = firstNonBlank(resultObj, "p2p_id", "p2pid", "uid")
+            val vendor = firstNonBlank(resultObj, "vendor").lowercase().ifBlank { "cs2" }
+            val port = resultObj["port"]?.jsonPrimitive?.intOrNull ?: 32108
+            val camPubHex = firstNonBlank(resultObj, "public_key", "device_pubkey", "dev_pubkey", "pubkey")
+            val signHex = firstNonBlank(resultObj, "sign", "app_sign")
+            val crcKey = firstNonBlank(resultObj, "crc_key", "crcKey")
+            val license = firstNonBlank(resultObj, "license")
+            val initString = firstNonBlank(resultObj, "init_string", "initstring", "init_str")
+            val expireTime = resultObj["expire_time"]?.jsonPrimitive?.longOrNull
+                ?: resultObj["expiretime"]?.jsonPrimitive?.longOrNull
+                ?: 0L
+
+            if (p2pId.isBlank() || camPubHex.length != 64) {
+                throw IOException(
+                    "Invalid MISS ticket fields (p2pOk=${p2pId.isNotBlank()} pubLen=${camPubHex.length} sigOk=${signHex.isNotBlank()})",
+                )
+            }
+            val camPubBytes = HexCodec.decode(camPubHex)
+            val sharedSecret = X25519.scalarMult(clientPrivKey, camPubBytes)
+            val sessionKey = HSalsa20.deriveSessionKey(sharedSecret)
+
+            return MissTicket(
+                did = did,
+                p2pId = p2pId,
+                vendor = vendor,
+                port = port,
+                cameraPublicKeyHex = camPubHex,
+                clientPrivateKeyHex = HexCodec.encode(clientPrivKey),
+                clientPublicKeyHex = clientPubHex,
+                sessionKeyHex = HexCodec.encode(sessionKey),
+                signHex = signHex,
+                crcKey = crcKey,
+                license = license,
+                initString = initString,
+                expireTimeEpochSec = expireTime,
+                fetchedAtEpochMs = System.currentTimeMillis(),
+            )
+        }
+
+        private fun firstNonBlank(obj: JsonObject, vararg keys: String): String {
+            for (k in keys) {
+                val v = runCatching { obj[k]?.jsonPrimitive?.contentOrNull }.getOrNull()
+                if (!v.isNullOrBlank()) return v.trim()
+            }
+            return ""
+        }
+
+        fun isInvalidParamError(err: Throwable): Boolean {
+            if (err is CloudAuthExpiredException) return false
+            val msg = err.message.orEmpty()
+            return INVALID_PARAM_CODE_REGEX.containsMatchIn(msg)
+        }
+
+        private fun extractAttemptTraceCode(label: String, err: Throwable): String {
+            val msg = err.message.orEmpty()
+            val code = CODE_REGEX.find(msg)?.groupValues?.get(1)
+            return if (code != null) "${label}_$code".take(32) else "${label}_${err.javaClass.simpleName}".take(32)
+        }
 
         fun generatePassportDeviceId(): String =
             UUID.randomUUID().toString().replace("-", "").take(16).uppercase()

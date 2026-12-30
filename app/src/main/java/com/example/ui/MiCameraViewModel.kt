@@ -272,6 +272,7 @@ class MiCameraViewModel(
         pendingPipCameraId = targetCam.did
         pendingEnterPipOnResume = !currentlyInPip
 
+        val from = screenLabel(_uiState.value.screen)
         _uiState.update {
             it.copy(
                 screen = TvScreen.Fullscreen(targetCam.did),
@@ -283,7 +284,7 @@ class MiCameraViewModel(
 
         // Stop the other camera (TX 0x103) and mute/release audio (TX 0x105);
         // dial ONLY the target camera straight at 360p (videoquality=1, enableaudio=0).
-        MicamTrace.logScreen(screenLabel(_uiState.value.screen), "Fullscreen", "hotkey_pip")
+        MicamTrace.logScreen(from, "Fullscreen", "hotkey_pip")
         sessions.forEach { (id, camSession) ->
             if (id != targetCam.did) {
                 camSession.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder", site = "hotkey_pip")
@@ -767,16 +768,20 @@ class MiCameraViewModel(
                         cam.did == forceTicketRefreshForDid
                     val ticket = if (needsTicket) {
                         val t0 = System.currentTimeMillis()
-                        val res = cloudApi.fetchMissTicket(activeSession, cam.did)
+                        val res = cloudApi.fetchMissTicket(
+                            session = activeSession,
+                            did = cam.did,
+                            deviceToken = cam.token,
+                            onAttemptTrace = { step, code, attemptDurMs ->
+                                MicamTrace.logCs2(camLabel, step, code = code, durMs = attemptDurMs)
+                            },
+                        )
                         val dur = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
                         res.fold(
-                            onSuccess = { fetchedTicket ->
-                                MicamTrace.logCs2(camLabel, "ticket_ok", code = "ok", durMs = dur)
-                                fetchedTicket
-                            },
+                            onSuccess = { fetchedTicket -> fetchedTicket },
                             onFailure = { err ->
-                                val shortCode = extractSanitizedTicketCode(err)
-                                MicamTrace.logCs2(camLabel, "ticket_err", code = shortCode, durMs = dur)
+                                val (shortCode, detail) = extractSanitizedTicketError(err)
+                                MicamTrace.logCs2(camLabel, "ticket_err", code = shortCode, durMs = dur, err = detail)
                                 prevTicket
                             },
                         )
@@ -971,14 +976,42 @@ class MiCameraViewModel(
         super.onCleared()
     }
 
-    private fun extractSanitizedTicketCode(err: Throwable): String {
-        if (err is CloudAuthExpiredException) return "auth_expired"
-        val msg = err.message.orEmpty()
-        Regex("""HTTP\s*(\d{3})""").find(msg)?.let { return "http_${it.groupValues[1]}" }
-        Regex("""code=(-?\d+)""").find(msg)?.let { return "code_${it.groupValues[1]}" }
-        if (msg.contains("Invalid MISS ticket", ignoreCase = true)) return "invalid_fields"
-        if (msg.contains("Missing MISS vendor", ignoreCase = true)) return "missing_vendor"
-        return err.javaClass.simpleName
+    fun showToast(message: String) {
+        _uiState.update { it.copy(toastMessage = message) }
+    }
+
+    private fun extractSanitizedTicketError(err: Throwable): Pair<String, String> =
+        extractSanitizedTicketErrorParts(err)
+
+    companion object {
+        internal fun extractSanitizedTicketErrorParts(err: Throwable): Pair<String, String> {
+            if (err is CloudAuthExpiredException) return "auth_expired" to ""
+            val sanitizedMsg = com.example.security.LogSanitizer.sanitize(err.message.orEmpty())
+            val detailAfterCode = Regex("""code=-?\d+\s*:\s*(.+)""")
+                .find(sanitizedMsg)?.groupValues?.get(1)
+                ?.trim()
+                ?.replace(Regex("""\s+"""), "_")
+                ?.replace(Regex("""[^A-Za-z0-9_:.\[\]-]+"""), "")
+                ?.take(40)
+                .orEmpty()
+            Regex("""HTTP\s*(\d{3})""").find(sanitizedMsg)?.let {
+                return "http_${it.groupValues[1]}" to detailAfterCode
+            }
+            Regex("""code=(-?\d+)""").find(sanitizedMsg)?.let {
+                return "code_${it.groupValues[1]}" to detailAfterCode
+            }
+            if (sanitizedMsg.contains("Invalid MISS ticket", ignoreCase = true)) {
+                val afterParen = sanitizedMsg.substringAfter("(", "")
+                val fieldHint = afterParen.substringBefore(")", afterParen)
+                    .replace(Regex("""\s+"""), "_")
+                    .take(40)
+                return "invalid_fields" to fieldHint
+            }
+            if (sanitizedMsg.contains("Missing MISS vendor", ignoreCase = true)) {
+                return "missing_vendor" to ""
+            }
+            return err.javaClass.simpleName to ""
+        }
     }
 
     class Factory(private val app: com.example.MiCameraApp) : ViewModelProvider.Factory {

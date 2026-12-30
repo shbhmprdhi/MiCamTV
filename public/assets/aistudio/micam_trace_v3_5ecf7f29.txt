@@ -1,0 +1,40 @@
+--------- beginning of main
+12-30 19:32:06.111 D/MiCamHotkey(24927): action=OPEN_SPOTLIGHT key=186 scan=401
+12-30 19:32:06.112 V/MiCamTrace(24927): event=hotkey name=key_action action=OPEN_SPOTLIGHT key=186 scan=401
+12-30 19:32:06.165 V/MiCamTrace(24927): event=lifecycle name=onCreate hasSaved=false
+12-30 19:32:06.180 V/MiCamTrace(24927): event=screen from=Spotlight to=Spotlight reason=hotkey_blue durMs=0
+12-30 19:32:06.182 V/MiCamTrace(24927): event=quality cam=cam0 req=360p actual=pending tx=0x102 reason=spotlight_cap site=hotkey_blue
+12-30 19:32:06.184 V/MiCamTrace(24927): event=cs2 step=ticket_err cam=cam0 code=null_ticket durMs=0
+12-30 19:32:06.186 V/MiCamTrace(24927): event=quality cam=cam1 req=360p actual=pending tx=0x102 reason=spotlight_cap site=hotkey_blue
+12-30 19:32:06.187 V/MiCamTrace(24927): event=cs2 step=ticket_err cam=cam1 code=null_ticket durMs=0
+12-30 19:32:06.191 V/MiCamTrace(24927): event=lifecycle name=onStart inPip=false
+12-30 19:32:06.281 V/MiCamTrace(24927): event=surface step=available cam=cam1
+12-30 19:32:06.284 V/MiCamTrace(24927): event=surface step=available cam=cam0
+12-30 19:32:06.438 V/MiCamTrace(24927): event=cs2 step=ticket_err cam=cam0 code=code_-6 durMs=108
+12-30 19:32:06.543 V/MiCamTrace(24927): event=cs2 step=ticket_err cam=cam1 code=code_-6 durMs=103
+12-30 19:32:12.219 D/MiCamHotkey(24927): action=PIP_GROUND key=184 scan=399
+12-30 19:32:12.219 V/MiCamTrace(24927): event=hotkey name=key_action action=PIP_GROUND key=184 scan=399
+12-30 19:32:12.221 V/MiCamTrace(24927): event=screen from=Fullscreen to=Fullscreen reason=hotkey_pip durMs=0
+12-30 19:32:12.222 V/MiCamTrace(24927): event=quality cam=cam0 req=none actual=stopped tx=0x103 reason=pip_free_decoder site=hotkey_pip
+12-30 19:32:12.224 V/MiCamTrace(24927): event=quality cam=cam1 req=360p actual=pending tx=0x102 reason=pip_360p site=hotkey_pip
+12-30 19:32:12.225 V/MiCamTrace(24927): event=cs2 step=ticket_err cam=cam1 code=null_ticket durMs=0
+12-30 19:32:12.233 V/MiCamTrace(24927): event=surface step=destroyed cam=cam0
+12-30 19:32:12.234 V/MiCamTrace(24927): event=surface step=null cam=cam0
+12-30 19:32:12.236 V/MiCamTrace(24927): event=surface step=destroyed cam=cam1
+12-30 19:32:12.237 V/MiCamTrace(24927): event=surface step=null cam=cam1
+12-30 19:32:12.244 V/MiCamTrace(24927): event=surface step=null cam=cam1
+12-30 19:32:12.246 V/MiCamTrace(24927): event=surface step=null cam=cam0
+12-30 19:32:12.251 V/MiCamTrace(24927): event=surface step=available cam=cam1
+12-30 19:32:12.253 V/MiCamTrace(24927): event=lifecycle name=enterPip ok=false
+12-30 19:32:12.436 V/MiCamTrace(24927): event=cs2 step=ticket_err cam=cam0 code=code_-6 durMs=115
+12-30 19:32:12.543 V/MiCamTrace(24927): event=cs2 step=ticket_err cam=cam1 code=code_-6 durMs=106
+12-30 19:32:18.496 D/MiCamHotkey(24927): action=STOP_ALL key=183 scan=398
+12-30 19:32:18.497 V/MiCamTrace(24927): event=hotkey name=key_action action=STOP_ALL key=183 scan=398
+12-30 19:32:18.505 D/MiCamHotkey(24927): STOP_ALL: hadActivity=true inPip=false tasksFound=0
+12-30 19:32:18.506 V/MiCamTrace(24927): event=hotkey name=stop_all STOP_ALL: hadActivity=true inPip=false tasksFound=0
+12-30 19:32:19.190 V/MiCamTrace(24927): event=lifecycle name=onStop inPip=false finishing=true
+12-30 19:32:19.196 V/MiCamTrace(24927): event=quality cam=cam1 req=none actual=stopped tx=0x103 reason=stop_all site=onStop
+12-30 19:32:19.200 V/MiCamTrace(24927): event=surface step=destroyed cam=cam1
+12-30 19:32:19.201 V/MiCamTrace(24927): event=surface step=null cam=cam1
+12-30 19:32:19.204 V/MiCamTrace(24927): event=surface step=null cam=cam1
+12-30 19:32:19.207 V/MiCamTrace(24927): event=lifecycle name=onDestroy cfg=false

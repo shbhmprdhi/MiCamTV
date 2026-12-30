@@ -1,9 +1,12 @@
 package com.example
 
+import android.app.AppOpsManager
 import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Bundle
+import android.os.Process
 import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -190,18 +193,79 @@ class MainActivity : ComponentActivity() {
 
     private fun enterTvPip() {
         if (isFinishing || isDestroyed || isInPictureInPictureMode) return
+        val hasPipFeature = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        val opsMode = queryPipAppOpsMode()
+        val opsLabel = formatAppOpsMode(opsMode)
+        val isResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        val hasFocus = hasWindowFocus()
+
+        if (!hasPipFeature) {
+            MicamTrace.logLifecycle(
+                "enterPip",
+                "ok=false feat=false ops=$opsLabel resumed=$isResumed focus=$hasFocus",
+            )
+            viewModel.showToast("Picture-in-Picture is not supported on this TV")
+            return
+        }
+        if (opsMode == AppOpsManager.MODE_IGNORED || opsMode == AppOpsManager.MODE_ERRORED) {
+            MicamTrace.logLifecycle(
+                "enterPip",
+                "ok=false feat=true ops=$opsLabel resumed=$isResumed focus=$hasFocus",
+            )
+            viewModel.showToast("Allow Picture-in-Picture in TV Settings → Apps → Mi Camera")
+            return
+        }
+
         MicamTrace.section("ui.switch_pip") {
-            val params = PictureInPictureParams.Builder()
+            val seamlessParams = PictureInPictureParams.Builder()
                 .setAspectRatio(Rational(16, 9))
                 .setSeamlessResizeEnabled(true)
                 .build()
+            val basicParams = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
             try {
-                val entered = enterPictureInPictureMode(params)
-                MicamTrace.logLifecycle("enterPip", "ok=$entered")
+                runCatching { setPictureInPictureParams(seamlessParams) }
+                var entered = enterPictureInPictureMode(seamlessParams)
+                var fallback = false
+                if (!entered) {
+                    fallback = true
+                    runCatching { setPictureInPictureParams(basicParams) }
+                    entered = enterPictureInPictureMode(basicParams)
+                }
+                MicamTrace.logLifecycle(
+                    "enterPip",
+                    "ok=$entered fb=$fallback feat=true ops=$opsLabel resumed=$isResumed focus=$hasFocus",
+                )
+                if (!entered) {
+                    viewModel.showToast("Unable to enter Picture-in-Picture on this screen")
+                }
             } catch (t: Throwable) {
-                MicamTrace.logLifecycle("enterPip", "ok=false err=${t.javaClass.simpleName}")
+                MicamTrace.logLifecycle(
+                    "enterPip",
+                    "ok=false feat=true ops=$opsLabel resumed=$isResumed focus=$hasFocus err=${t.javaClass.simpleName}",
+                )
+                viewModel.showToast("Unable to enter Picture-in-Picture on this screen")
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun queryPipAppOpsMode(): Int = runCatching {
+        val appOps = getSystemService(AppOpsManager::class.java) ?: return -1
+        appOps.unsafeCheckOpNoThrow(
+            AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+            Process.myUid(),
+            packageName,
+        )
+    }.getOrDefault(-1)
+
+    private fun formatAppOpsMode(mode: Int): String = when (mode) {
+        AppOpsManager.MODE_ALLOWED -> "allowed"
+        AppOpsManager.MODE_IGNORED -> "ignored"
+        AppOpsManager.MODE_ERRORED -> "errored"
+        AppOpsManager.MODE_DEFAULT -> "default"
+        else -> "unknown_$mode"
     }
 
     private fun hideSystemBars() {
