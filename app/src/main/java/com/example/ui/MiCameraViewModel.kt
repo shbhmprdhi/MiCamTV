@@ -15,6 +15,10 @@ import com.example.data.vault.CameraRecord
 import com.example.data.vault.TinkVaultStore
 import com.example.data.vault.VaultState
 import com.example.data.vault.XiaomiSession
+import com.example.hotkey.HotkeyAction
+import com.example.hotkey.HotkeyActionMapper
+import com.example.hotkey.HotkeyController
+import com.example.hotkey.PipCameraTarget
 import com.example.media.CameraStreamSession
 import com.example.media.CameraStreamUiState
 import com.example.protocol.miss.PtzDirection
@@ -70,6 +74,7 @@ data class MainUiState(
     val updateDialog: UpdateDialogState? = null,
     val toastMessage: String? = null,
     val isInPipMode: Boolean = false,
+    val suppressControlsForDirectPip: Boolean = false,
 ) {
     val primaryCamera: CameraRecord?
         get() = cameras.getOrNull(primaryCameraIndex.coerceIn(0, (cameras.size - 1).coerceAtLeast(0)))
@@ -111,11 +116,132 @@ class MiCameraViewModel(
     private var qrCountdownJob: Job? = null
     private var autoUpdateCheckedThisSession = false
     private var pendingPipCameraId: String? = null
+    private var pendingEnterPipOnResume = false
+    @Volatile
+    var isSwitchingPipCamera: Boolean = false
+        private set
 
     init {
+        HotkeyController.registerProcessStopCallback {
+            stopAllStreams(sendStopCommand = true)
+        }
         if (vaultState.session != null) {
             ensureSessionsCreated(vaultState.cameras)
         }
+    }
+
+    /**
+     * Handles the 4 TCL BT_RC833A_B4 remote hotkey actions.
+     * Returns true when MainActivity should enter PiP once resumed.
+     */
+    fun handleHotkeyAction(action: HotkeyAction, currentlyInPip: Boolean): Boolean {
+        val session = vaultState.session
+        when (action) {
+            HotkeyAction.STOP_ALL -> {
+                pendingEnterPipOnResume = false
+                pendingPipCameraId = null
+                isSwitchingPipCamera = false
+                cancelQrFlow()
+                stopAllStreams(sendStopCommand = true)
+                return false
+            }
+
+            HotkeyAction.OPEN_SPOTLIGHT -> {
+                pendingEnterPipOnResume = false
+                pendingPipCameraId = null
+                isSwitchingPipCamera = false
+                if (session == null) {
+                    _uiState.update { it.copy(screen = TvScreen.Welcome, suppressControlsForDirectPip = false, isInPipMode = false) }
+                    return false
+                }
+                ensureSessionsCreated(vaultState.cameras)
+                _uiState.update {
+                    it.copy(
+                        screen = TvScreen.Spotlight,
+                        suppressControlsForDirectPip = false,
+                        isInPipMode = false,
+                        utilityMenuOpen = false,
+                    )
+                }
+                if (vaultState.cameras.isEmpty()) {
+                    refreshCameras(session)
+                } else {
+                    startSpotlightStreams()
+                }
+                return false
+            }
+
+            HotkeyAction.PIP_GROUND -> {
+                return handleDirectPipHotkey(PipCameraTarget.GROUND, currentlyInPip)
+            }
+
+            HotkeyAction.PIP_MAIN -> {
+                return handleDirectPipHotkey(PipCameraTarget.MAIN, currentlyInPip)
+            }
+        }
+    }
+
+    private fun handleDirectPipHotkey(target: PipCameraTarget, currentlyInPip: Boolean): Boolean {
+        val session = vaultState.session
+        if (session == null) {
+            pendingEnterPipOnResume = false
+            _uiState.update { it.copy(screen = TvScreen.Welcome, suppressControlsForDirectPip = false) }
+            return false
+        }
+        val cams = vaultState.cameras
+        if (cams.isEmpty()) {
+            pendingEnterPipOnResume = false
+            _uiState.update { it.copy(screen = TvScreen.Spotlight, suppressControlsForDirectPip = false) }
+            refreshCameras(session)
+            return false
+        }
+        val idx = HotkeyActionMapper.resolveCameraTargetIndex(cams.map { it.name }, target) ?: return false
+        val targetCam = cams[idx]
+
+        ensureSessionsCreated(cams)
+        val sameCamAlreadyPip = currentlyInPip &&
+            (_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId == targetCam.did
+        if (sameCamAlreadyPip) {
+            sessions[targetCam.did]?.startPip360pOnly()
+            return false
+        }
+
+        if (currentlyInPip) {
+            isSwitchingPipCamera = true
+        }
+        pendingPipCameraId = targetCam.did
+        pendingEnterPipOnResume = !currentlyInPip
+
+        _uiState.update {
+            it.copy(
+                screen = TvScreen.Fullscreen(targetCam.did),
+                utilityMenuOpen = false,
+                suppressControlsForDirectPip = true,
+                isInPipMode = currentlyInPip,
+            )
+        }
+
+        // Stop the other camera (TX 0x103) and mute/release audio (TX 0x105);
+        // dial ONLY the target camera straight at 360p (videoquality=1, enableaudio=0).
+        sessions.forEach { (id, camSession) ->
+            if (id != targetCam.did) {
+                camSession.stopStreaming(sendStopCommand = true)
+            } else {
+                camSession.startPip360pOnly()
+            }
+        }
+
+        if (currentlyInPip) {
+            isSwitchingPipCamera = false
+            return false
+        }
+        return true
+    }
+
+    fun consumePendingEnterPipOnResume(): Boolean {
+        val shouldEnter = pendingEnterPipOnResume
+        pendingEnterPipOnResume = false
+        return shouldEnter
     }
 
     fun onAppStarted(returningFromPip: Boolean) {
@@ -124,7 +250,7 @@ class MiCameraViewModel(
             val activeId = pendingPipCameraId
                 ?: (_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId
                 ?: (_uiState.value.screen as? TvScreen.Ptz)?.cameraId
-            _uiState.update { it.copy(isInPipMode = false) }
+            _uiState.update { it.copy(isInPipMode = false, suppressControlsForDirectPip = false) }
             if (activeId != null) {
                 sessions[activeId]?.exitPipTo2K()
             }
@@ -133,6 +259,19 @@ class MiCameraViewModel(
 
         // Reconnect using cached Tink tickets (zero cloud calls unless 0x101 rejects auth).
         ensureSessionsCreated(vaultState.cameras)
+        val directPipId = pendingPipCameraId
+        if (directPipId != null && _uiState.value.suppressControlsForDirectPip) {
+            // Cold-start / direct-PiP launch: keep ONLY the target camera at 360p muted.
+            sessions.forEach { (id, camSession) ->
+                if (id == directPipId) {
+                    camSession.startPip360pOnly()
+                } else {
+                    camSession.stopStreaming(sendStopCommand = true)
+                }
+            }
+            return
+        }
+
         when (val screen = _uiState.value.screen) {
             TvScreen.Spotlight -> startSpotlightStreams()
             is TvScreen.Fullscreen -> sessions[screen.cameraId]?.start(VideoQuality.Q_2K)
@@ -147,7 +286,7 @@ class MiCameraViewModel(
     }
 
     fun onAppStopped(isInPip: Boolean, isChangingConfigurations: Boolean) {
-        if (isInPip || isChangingConfigurations) return
+        if (isInPip || isChangingConfigurations || isSwitchingPipCamera) return
         // Cancel any active QR long-polling when backgrounded so zero network polling continues.
         if (_uiState.value.screen == TvScreen.QrLogin) {
             cancelQrFlow()
@@ -160,7 +299,13 @@ class MiCameraViewModel(
     }
 
     fun onPictureInPictureChanged(inPip: Boolean) {
-        _uiState.update { it.copy(isInPipMode = inPip) }
+        HotkeyController.updatePipState(inPip)
+        _uiState.update {
+            it.copy(
+                isInPipMode = inPip,
+                suppressControlsForDirectPip = if (inPip) it.suppressControlsForDirectPip else false,
+            )
+        }
         if (!inPip) {
             val activeId = pendingPipCameraId
                 ?: (_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId
@@ -219,7 +364,9 @@ class MiCameraViewModel(
         val currentCamId = (_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId
             ?: (_uiState.value.screen as? TvScreen.Ptz)?.cameraId
         currentCamId?.let { sessions[it]?.setMuted(true) }
-        _uiState.update { it.copy(screen = TvScreen.Spotlight) }
+        pendingPipCameraId = null
+        pendingEnterPipOnResume = false
+        _uiState.update { it.copy(screen = TvScreen.Spotlight, suppressControlsForDirectPip = false) }
         startSpotlightStreams()
     }
 
@@ -621,6 +768,7 @@ class MiCameraViewModel(
         stopAllStreams(sendStopCommand = true)
         sessions.values.forEach { it.release() }
         sessions.clear()
+        HotkeyController.clearProcessStopCallback()
         super.onCleared()
     }
 

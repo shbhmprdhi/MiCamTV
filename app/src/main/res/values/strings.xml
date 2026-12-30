@@ -37,4 +37,5 @@
     <string name="quality_360p">360p</string>
     <string name="empty_cameras_title">No cameras found</string>
     <string name="empty_cameras_subtitle">Make sure your Xiaomi MJSXJ18CM camera is online on this Wi-Fi network.</string>
+    <string name="hotkey_service_desc">Controls Mi Camera using the remote\'s Blue (Spotlight), Green (Ground Floor PiP), Yellow (Main Floor PiP), and Red (Stop &amp; Close) buttons without reading screen content.</string>
 </resources>

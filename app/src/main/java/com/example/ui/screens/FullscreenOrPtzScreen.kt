@@ -81,6 +81,7 @@ fun FullscreenOrPtzScreen(
     streamState: CameraStreamUiState?,
     isPtzMode: Boolean,
     isInPipMode: Boolean,
+    suppressControls: Boolean = false,
     onEnterPtz: () -> Unit,
     onExitPtz: () -> Unit,
     onToggleMute: () -> Unit,
@@ -94,21 +95,23 @@ fun FullscreenOrPtzScreen(
     }
 
     val rootFocus = remember { FocusRequester() }
-    var controlsVisible by remember { mutableStateOf(true) }
+    var controlsVisible by remember { mutableStateOf(!suppressControls) }
     var focusedButtonIndex by remember { mutableIntStateOf(0) }
     var interactionTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(isPtzMode, isInPipMode) {
-        if (!isInPipMode) {
+    LaunchedEffect(isPtzMode, isInPipMode, suppressControls) {
+        if (!isInPipMode && !suppressControls) {
             controlsVisible = true
             interactionTick++
             runCatching { rootFocus.requestFocus() }
+        } else {
+            controlsVisible = false
         }
     }
 
     // Auto-hide 4-button circular bar after 4.5s idle in Fullscreen
-    LaunchedEffect(controlsVisible, interactionTick, isPtzMode, isInPipMode) {
-        if (!isPtzMode && !isInPipMode && controlsVisible) {
+    LaunchedEffect(controlsVisible, interactionTick, isPtzMode, isInPipMode, suppressControls) {
+        if (!isPtzMode && !isInPipMode && !suppressControls && controlsVisible) {
             delay(4_500L)
             controlsVisible = false
         }
@@ -195,7 +198,7 @@ fun FullscreenOrPtzScreen(
             )
         }
 
-        if (!isInPipMode) {
+        if (!isInPipMode && !suppressControls) {
             // Subtle directional pulse indicator during PTZ pan/tilt
             val pulse = streamState?.lastPtzPulse
             AnimatedVisibility(

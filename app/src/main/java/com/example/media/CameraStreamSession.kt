@@ -132,6 +132,24 @@ class CameraStreamSession(
         switchQuality(VideoQuality.Q_360P)
     }
 
+    /**
+     * Cold-start / direct-PiP entry: dials ONLY 360p (videoquality=1, enableaudio=0)
+     * without ever opening 2K first. Idempotent if already connecting or live in 360p PiP.
+     */
+    fun startPip360pOnly() {
+        pipForced360p = true
+        upgradeJob?.cancel()
+        currentQuality = VideoQuality.Q_360P
+        setMuted(true)
+        if (connectJob?.isActive == true || (authed && transport?.isConnected == true)) {
+            if (_state.value.activeQuality != VideoQuality.Q_360P) {
+                switchQuality(VideoQuality.Q_360P)
+            }
+            return
+        }
+        connectAndStream(VideoQuality.Q_360P)
+    }
+
     fun exitPipTo2K() {
         pipForced360p = false
         switchQuality(VideoQuality.Q_2K)

@@ -1,7 +1,8 @@
 # Mi Camera TV - Targeted R8 / ProGuard rules
 
-# Preserve MainActivity entrypoint
+# Preserve MainActivity & RemoteHotkeyService entrypoints
 -keep public class com.example.MainActivity { *; }
+-keep class com.example.hotkey.RemoteHotkeyService { *; }
 
 # kotlinx.serialization
 -keepattributes *Annotation*, InnerClasses

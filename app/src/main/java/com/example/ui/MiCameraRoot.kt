@@ -67,6 +67,7 @@ fun MiCameraRoot(
                     streamState = uiState.streamStates[screen.cameraId],
                     isPtzMode = false,
                     isInPipMode = uiState.isInPipMode,
+                    suppressControls = uiState.suppressControlsForDirectPip,
                     onEnterPtz = { viewModel.enterPtzMode(screen.cameraId) },
                     onExitPtz = {},
                     onToggleMute = { viewModel.toggleAudio(screen.cameraId) },
