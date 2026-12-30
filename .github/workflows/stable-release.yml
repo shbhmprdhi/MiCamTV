@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Release version name (e.g. 1.0.1)'
+        description: 'Release version name (e.g. 1.0.0)'
         required: true
       release_notes:
         description: 'Short release notes'
@@ -24,55 +24,84 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Determine release version
+      - name: Determine and validate release version
         id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version_name }}
+          INPUT_NOTES: ${{ inputs.release_notes }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VER="${{ github.event.inputs.version_name }}"
-            NOTES="${{ github.event.inputs.release_notes }}"
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            RAW_VER="$(printf '%s' "$INPUT_VERSION" | xargs)"
+            NOTES="$(printf '%s' "$INPUT_NOTES" | xargs)"
           else
-            VER="${GITHUB_REF_NAME#v}"
-            NOTES="Mi Camera TV v${VER}"
+            RAW_VER="${GITHUB_REF_NAME#v}"
+            NOTES="MiCamTV v${RAW_VER}"
           fi
+
+          # Strip an accidental leading 'v' or 'V' so tag never becomes 'vv1.0.0'
+          VER="${RAW_VER#[vV]}"
+          if [ -z "$VER" ]; then
+            echo "::error::Release version_name cannot be blank (example: 1.0.0)."
+            exit 1
+          fi
+          if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid version '${VER}'. Use semver format like 1.0.0."
+            exit 1
+          fi
+          if [ -z "$NOTES" ]; then
+            NOTES="MiCamTV v${VER}"
+          fi
+
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
-          echo "notes=${NOTES}" >> "$GITHUB_OUTPUT"
+          {
+            echo "notes<<EOF_NOTES"
+            echo "$NOTES"
+            echo "EOF_NOTES"
+          } >> "$GITHUB_OUTPUT"
+          echo "Release tag: v${VER}"
 
       - name: Check signing secrets availability
-        id: secrets_check
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KS_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$KS_B64" ] && [ -n "$KS_PW" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PW" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Signing secrets not configured; skipping signed release publish."
+          set -euo pipefail
+          MISSING=()
+          [ -z "$KS_B64" ] && MISSING+=("ANDROID_KEYSTORE_BASE64")
+          [ -z "$KS_PW" ] && MISSING+=("ANDROID_KEYSTORE_PASSWORD")
+          [ -z "$KEY_ALIAS" ] && MISSING+=("ANDROID_KEY_ALIAS")
+          [ -z "$KEY_PW" ] && MISSING+=("ANDROID_KEY_PASSWORD")
+
+          if [ ${#MISSING[@]} -gt 0 ]; then
+            echo "::error::Missing required GitHub Actions secrets: ${MISSING[*]}. Add them under Settings -> Secrets and variables -> Actions to publish a signed release."
+            exit 1
+          fi
+          if [ "$KEY_ALIAS" != "upload" ]; then
+            echo "::warning::app/build.gradle.kts signingConfigs.release uses keyAlias='upload', but ANDROID_KEY_ALIAS differs. Ensure your keystore contains alias 'upload' or signing will fail."
           fi
 
       - name: Set up JDK 21
-        if: steps.secrets_check.outputs.ready == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - name: Set up Gradle
-        if: steps.secrets_check.outputs.ready == 'true'
         uses: gradle/actions/setup-gradle@v4
 
       - name: Decode keystore
-        if: steps.secrets_check.outputs.ready == 'true'
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "$KS_B64" | base64 --decode > "${GITHUB_WORKSPACE}/release-upload.jks"
+          set -euo pipefail
+          printf '%s' "$KS_B64" | tr -d '\n\r ' | base64 --decode > "${GITHUB_WORKSPACE}/release-upload.jks"
 
       - name: Build signed R8-minified armeabi-v7a release APK
-        if: steps.secrets_check.outputs.ready == 'true'
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/release-upload.jks
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -81,11 +110,12 @@ jobs:
           ./gradlew assembleRelease --no-daemon
 
       - name: Package release assets and update manifest
-        if: steps.secrets_check.outputs.ready == 'true'
+        env:
+          VER: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          NOTES: ${{ steps.meta.outputs.notes }}
         run: |
-          set -e
-          VER="${{ steps.meta.outputs.version }}"
-          TAG="${{ steps.meta.outputs.tag }}"
+          set -euo pipefail
           SRC_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
           OUT_APK="MiCamTV-v${VER}.apk"
           cp "$SRC_APK" "$OUT_APK"
@@ -98,27 +128,50 @@ jobs:
           echo "${SHA}  ${OUT_APK}" > SHA256SUMS.txt
 
           VCODE=$(grep -oE 'versionCode\s*=\s*[0-9]+' app/build.gradle.kts | head -n 1 | grep -oE '[0-9]+')
-          cat > update-stable.json <<EOF
-          {
-            "versionCode": ${VCODE},
-            "versionName": "${VER}",
-            "apkUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${OUT_APK}",
-            "sha256": "${SHA}",
-            "releaseNotes": "${{ steps.meta.outputs.notes }}"
+          export SHA VCODE
+          python3 - <<'PY'
+          import json, os
+
+          ver = os.environ["VER"]
+          tag = os.environ["TAG"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          out_apk = f"MiCamTV-v{ver}.apk"
+          manifest = {
+              "versionCode": int(os.environ["VCODE"]),
+              "versionName": ver,
+              "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/{out_apk}",
+              "sha256": os.environ["SHA"],
+              "releaseNotes": os.environ["NOTES"],
           }
-          EOF
+          with open("update-stable.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          PY
           cat update-stable.json
 
       - name: Clean up decoded keystore
         if: always()
         run: rm -f "${GITHUB_WORKSPACE}/release-upload.jks"
 
+      - name: Create git tag if missing (workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! git ls-remote --tags origin "refs/tags/${TAG}" | grep -q "refs/tags/${TAG}"; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "Release ${TAG}"
+            git push origin "$TAG"
+          fi
+
       - name: Publish GitHub Release
-        if: steps.secrets_check.outputs.ready == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: Mi Camera TV v${{ steps.meta.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: MiCamTV v${{ steps.meta.outputs.version }}
           body: ${{ steps.meta.outputs.notes }}
           make_latest: "true"
           files: |
