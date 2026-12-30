@@ -129,3 +129,11 @@ adb logcat -d -v time -s MiCamTrace MiCamHotkey MediaCodec CCodec AndroidRuntime
 ```
 
 </details>
+
+---
+
+## Architecture & Agent Handoff
+
+- **[`ARCHITECTURE.md`](ARCHITECTURE.md)** — System overview, Xiaomi cloud / CS2 / MISS 3.2.7.0 wire protocol and crypto stack, `HevcDecoderLadder` pipeline, hotkey/overlay lifecycle, security boundaries, and `miCam` port mapping.
+- **[`docs/handoff.md`](docs/handoff.md)** — Engineering handoff playbook with non-negotiable invariants, resolved root causes, TCL Android 14 quirks, verification commands, and open items.
+
