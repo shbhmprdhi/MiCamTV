@@ -24,6 +24,7 @@ import com.example.media.CameraStreamSession
 import com.example.media.CameraStreamUiState
 import com.example.protocol.miss.PtzDirection
 import com.example.security.MicamTrace
+import com.example.ui.pip.OverlayPipController
 import com.example.updater.AppUpdater
 import com.example.updater.UpdateCheckResult
 import com.example.updater.UpdateDownloadResult
@@ -44,6 +45,39 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Pure-Kotlin reference-identity surface tracker so an old destroyed TextureView can never
+ * detach a newer live Surface (e.g., when transitioning into floating Overlay PiP).
+ */
+internal class SurfaceTracker<S : Any> {
+    private val surfaces = HashMap<String, S>()
+
+    @Synchronized
+    fun attach(cameraId: String, surface: S) {
+        surfaces[cameraId] = surface
+    }
+
+    @Synchronized
+    fun detachIfSame(cameraId: String, surface: S): Boolean {
+        val current = surfaces[cameraId] ?: return false
+        if (current !== surface) return false
+        surfaces.remove(cameraId)
+        return true
+    }
+
+    @Synchronized
+    fun remove(cameraId: String): S? = surfaces.remove(cameraId)
+
+    @Synchronized
+    fun get(cameraId: String): S? = surfaces[cameraId]
+
+    @Synchronized
+    fun clear() {
+        surfaces.clear()
+    }
+}
 
 sealed interface TvScreen {
     data object Welcome : TvScreen
@@ -101,6 +135,7 @@ class MiCameraViewModel(
     private val qrAuthClient: XiaomiQrAuthClient,
     private val cloudApi: XiaomiCloudApi,
     private val appUpdater: AppUpdater,
+    private val overlayPipController: OverlayPipController? = null,
 ) : ViewModel() {
 
     private var vaultState: VaultState = vaultStore.load()
@@ -118,9 +153,10 @@ class MiCameraViewModel(
 
     private val sessions = ConcurrentHashMap<String, CameraStreamSession>()
     private val stateCollectorJobs = ConcurrentHashMap<String, Job>()
-    private val attachedSurfaces = ConcurrentHashMap<String, Surface>()
+    private val surfaceTracker = SurfaceTracker<Surface>()
 
     private val authRefreshCoordinator = AuthRefreshCoordinator()
+    private val refreshInFlight = AtomicBoolean(false)
     private var refreshJob: Job? = null
 
     private val vaultMutex = Mutex()
@@ -196,6 +232,7 @@ class MiCameraViewModel(
                 pendingEnterPipOnResume = false
                 pendingPipCameraId = null
                 isSwitchingPipCamera = false
+                overlayPipController?.dismiss()
                 cancelQrFlow()
                 stopAllStreams(sendStopCommand = true, site = "hotkey_red")
                 return false
@@ -207,6 +244,7 @@ class MiCameraViewModel(
                 pendingEnterPipOnResume = false
                 pendingPipCameraId = null
                 isSwitchingPipCamera = false
+                overlayPipController?.dismiss()
                 if (session == null) {
                     _uiState.update { it.copy(screen = TvScreen.Welcome, suppressControlsForDirectPip = false, isInPipMode = false) }
                     MicamTrace.logScreen(from, "Welcome", "hotkey_blue_unauthed")
@@ -258,19 +296,22 @@ class MiCameraViewModel(
         val idx = HotkeyActionMapper.resolveCameraTargetIndex(cams.map { it.name }, target) ?: return false
         val targetCam = cams[idx]
 
+        val overlayActive = overlayPipController?.isShowing == true
+        val inPipNow = currentlyInPip || overlayActive
         ensureSessionsCreated(cams)
-        val sameCamAlreadyPip = currentlyInPip &&
-            (_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId == targetCam.did
+        val sameCamAlreadyPip = inPipNow &&
+            ((_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId == targetCam.did ||
+                overlayPipController?.currentCameraId == targetCam.did)
         if (sameCamAlreadyPip) {
             sessions[targetCam.did]?.startPip360pOnly(site = "hotkey_pip")
             return false
         }
 
-        if (currentlyInPip) {
+        if (inPipNow) {
             isSwitchingPipCamera = true
         }
         pendingPipCameraId = targetCam.did
-        pendingEnterPipOnResume = !currentlyInPip
+        pendingEnterPipOnResume = !inPipNow
 
         val from = screenLabel(_uiState.value.screen)
         _uiState.update {
@@ -278,7 +319,7 @@ class MiCameraViewModel(
                 screen = TvScreen.Fullscreen(targetCam.did),
                 utilityMenuOpen = false,
                 suppressControlsForDirectPip = true,
-                isInPipMode = currentlyInPip,
+                isInPipMode = inPipNow,
             )
         }
 
@@ -293,10 +334,61 @@ class MiCameraViewModel(
             }
         }
 
+        if (overlayActive) {
+            tryEnterOverlayPip(targetCam.did)
+            isSwitchingPipCamera = false
+            return false
+        }
+
         if (currentlyInPip) {
             isSwitchingPipCamera = false
             return false
         }
+        return true
+    }
+
+    fun isOverlayPipActive(): Boolean = overlayPipController?.isShowing == true
+
+    fun hasPendingEnterPipOnResume(): Boolean = pendingEnterPipOnResume
+
+    fun tryEnterOverlayPip(cameraId: String? = null): Boolean {
+        val controller = overlayPipController ?: return false
+        val targetId = cameraId
+            ?: pendingPipCameraId
+            ?: (_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId
+            ?: (_uiState.value.screen as? TvScreen.Ptz)?.cameraId
+            ?: _uiState.value.primaryCamera?.did
+            ?: return false
+        val cam = vaultState.cameras.firstOrNull { it.did == targetId } ?: return false
+        ensureSessionsCreated(vaultState.cameras)
+        sessions.forEach { (id, camSession) ->
+            if (id != targetId) {
+                camSession.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder", site = "overlay_pip")
+            } else {
+                camSession.startPip360pOnly(site = "overlay_pip")
+            }
+        }
+        val ok = controller.showOrSwitch(
+            cameraId = cam.did,
+            label = cam.name,
+            onSurfaceChanged = { id, s -> attachCameraSurface(id, s) },
+            onSurfaceDestroyed = { id -> markCameraSurfaceDestroyed(id) },
+            onSurfaceDetached = { id, s -> detachCameraSurface(id, s) },
+        )
+        if (ok) {
+            pendingPipCameraId = cam.did
+            pendingEnterPipOnResume = false
+            HotkeyController.updatePipState(true)
+            _uiState.update { it.copy(isInPipMode = true, suppressControlsForDirectPip = true) }
+        }
+        return ok
+    }
+
+    fun dismissOverlayPipIfActive(): Boolean {
+        val controller = overlayPipController ?: return false
+        if (!controller.isShowing) return false
+        controller.dismiss()
+        HotkeyController.updatePipState(false)
         return true
     }
 
@@ -412,11 +504,17 @@ class MiCameraViewModel(
 
     fun attachCameraSurface(cameraId: String, surface: Surface?) {
         if (surface != null) {
-            attachedSurfaces[cameraId] = surface
+            surfaceTracker.attach(cameraId, surface)
         } else {
-            attachedSurfaces.remove(cameraId)
+            surfaceTracker.remove(cameraId)
         }
         sessions[cameraId]?.attachSurface(surface)
+    }
+
+    fun detachCameraSurface(cameraId: String, surface: Surface) {
+        if (surfaceTracker.detachIfSame(cameraId, surface)) {
+            sessions[cameraId]?.attachSurface(null)
+        }
     }
 
     fun markCameraSurfaceDestroyed(cameraId: String) {
@@ -601,7 +699,7 @@ class MiCameraViewModel(
         sessions.clear()
         stateCollectorJobs.values.forEach { it.cancel() }
         stateCollectorJobs.clear()
-        attachedSurfaces.clear()
+        surfaceTracker.clear()
         pendingPipCameraId = null
         vaultGeneration++
         vaultState = VaultState()
@@ -720,6 +818,7 @@ class MiCameraViewModel(
             return
         }
         refreshJob?.cancel()
+        refreshInFlight.set(true)
         refreshJob = viewModelScope.launch {
             var gotValidTicket = false
             try {
@@ -771,6 +870,7 @@ class MiCameraViewModel(
                         val res = cloudApi.fetchMissTicket(
                             session = activeSession,
                             did = cam.did,
+                            model = cam.model,
                             deviceToken = cam.token,
                             onAttemptTrace = { step, code, attemptDurMs ->
                                 MicamTrace.logCs2(camLabel, step, code = code, durMs = attemptDurMs)
@@ -820,10 +920,36 @@ class MiCameraViewModel(
                         cameraLoadError = null,
                     )
                 }
-                if (_uiState.value.screen == TvScreen.Spotlight && (changedAny || manual)) {
-                    startSpotlightStreams(site = "refresh")
+                if (changedAny || manual) {
+                    val overlayActive = overlayPipController?.isShowing == true
+                    val pipTargetId = pendingPipCameraId
+                    if (overlayActive) {
+                        tryEnterOverlayPip(pipTargetId)
+                    } else if (pipTargetId != null && _uiState.value.suppressControlsForDirectPip) {
+                        sessions.forEach { (id, s) ->
+                            if (id == pipTargetId) {
+                                s.startPip360pOnly(site = "refresh")
+                            } else {
+                                s.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder", site = "refresh")
+                            }
+                        }
+                    } else {
+                        when (val currentScreen = _uiState.value.screen) {
+                            TvScreen.Spotlight -> startSpotlightStreams(site = "refresh")
+                            is TvScreen.Fullscreen -> {
+                                NavigationAndQualityPolicy.planEnterFullscreen(currentScreen.cameraId, sessions.keys.toList())
+                                    .forEach { executeCameraAction(it, site = "refresh") }
+                            }
+                            is TvScreen.Ptz -> {
+                                NavigationAndQualityPolicy.planEnterFullscreen(currentScreen.cameraId, sessions.keys.toList())
+                                    .forEach { executeCameraAction(it, site = "refresh") }
+                            }
+                            else -> Unit
+                        }
+                    }
                 }
             } finally {
+                refreshInFlight.set(false)
                 authRefreshCoordinator.finish(forceTicketRefreshForDid, successWithValidTicket = gotValidTicket)
                 refreshJob = null
             }
@@ -872,6 +998,7 @@ class MiCameraViewModel(
         val session = CameraStreamSession(
             camera = cam,
             camLabel = "cam$index",
+            isRefreshInFlight = { refreshInFlight.get() },
             onAuthRejected = { did ->
                 if (stoppedByHotkey) return@CameraStreamSession
                 val s = vaultState.session ?: return@CameraStreamSession
@@ -879,7 +1006,7 @@ class MiCameraViewModel(
             },
         )
         sessions[cam.did] = session
-        attachedSurfaces[cam.did]?.let { session.attachSurface(it) }
+        surfaceTracker.get(cam.did)?.let { session.attachSurface(it) }
         stateCollectorJobs[cam.did] = viewModelScope.launch {
             session.state.collect { streamState ->
                 _uiState.update { ui ->
@@ -969,6 +1096,7 @@ class MiCameraViewModel(
         cancelQrFlow()
         refreshJob?.cancel()
         refreshJob = null
+        overlayPipController?.dismiss()
         stopAllStreams(sendStopCommand = true, site = "onCleared")
         sessions.values.forEach { it.release(site = "onCleared") }
         sessions.clear()
@@ -1003,7 +1131,7 @@ class MiCameraViewModel(
             if (sanitizedMsg.contains("Invalid MISS ticket", ignoreCase = true)) {
                 val afterParen = sanitizedMsg.substringAfter("(", "")
                 val fieldHint = afterParen.substringBefore(")", afterParen)
-                    .replace(Regex("""\s+"""), "_")
+                    .replace(Regex("""\s+"""), ",")
                     .take(40)
                 return "invalid_fields" to fieldHint
             }
@@ -1021,6 +1149,7 @@ class MiCameraViewModel(
             qrAuthClient = app.qrAuthClient,
             cloudApi = app.cloudApi,
             appUpdater = app.appUpdater,
+            overlayPipController = app.overlayPipController,
         ) as T
     }
 }

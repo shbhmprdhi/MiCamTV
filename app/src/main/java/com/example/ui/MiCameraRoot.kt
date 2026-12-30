@@ -60,6 +60,7 @@ fun MiCameraRoot(
                     onOpenUtilityMenu = viewModel::openUtilityMenu,
                     onSurfaceChanged = viewModel::attachCameraSurface,
                     onSurfaceDestroyed = viewModel::markCameraSurfaceDestroyed,
+                    onSurfaceDetached = viewModel::detachCameraSurface,
                 )
             }
 
@@ -80,6 +81,7 @@ fun MiCameraRoot(
                     onSendPtz = { dir -> viewModel.sendPtz(screen.cameraId, dir) },
                     onSurfaceChanged = viewModel::attachCameraSurface,
                     onSurfaceDestroyed = viewModel::markCameraSurfaceDestroyed,
+                    onSurfaceDetached = viewModel::detachCameraSurface,
                 )
             }
 
@@ -99,6 +101,7 @@ fun MiCameraRoot(
                     onSendPtz = { dir -> viewModel.sendPtz(screen.cameraId, dir) },
                     onSurfaceChanged = viewModel::attachCameraSurface,
                     onSurfaceDestroyed = viewModel::markCameraSurfaceDestroyed,
+                    onSurfaceDetached = viewModel::detachCameraSurface,
                 )
             }
         }

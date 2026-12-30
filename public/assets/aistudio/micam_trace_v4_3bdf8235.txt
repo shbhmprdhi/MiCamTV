@@ -1,0 +1,190 @@
+--------- beginning of system
+12-30 19:54:24.153 W/ActivityTaskManager(  715): ActivityRecord idle mService.getTclHandler() = r.occludesParent = true,r.isFocusedActivityOnDisplay():true
+12-30 19:54:24.153 W/ActivityTaskManager(  715): ActivityRecord idle....com.google.android.apps.tv.launcherx
+12-30 19:54:26.834 W/ActivityTaskManager(  715): allow launcher startup app
+--------- beginning of main
+12-30 19:54:26.929 V/MiCamTrace(14442): event=lifecycle name=onCreate hasSaved=false
+12-30 19:54:26.940 V/MiCamTrace(14442): event=lifecycle name=onStart inPip=false
+12-30 19:54:26.951 V/MiCamTrace(14442): event=quality cam=cam0 req=360p actual=pending tx=0x102 reason=spotlight_cap site=onStart
+12-30 19:54:26.952 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam0 code=null_ticket durMs=0
+12-30 19:54:26.955 V/MiCamTrace(14442): event=quality cam=cam1 req=360p actual=pending tx=0x102 reason=spotlight_cap site=onStart
+12-30 19:54:26.956 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam1 code=null_ticket durMs=0
+12-30 19:54:27.072 V/MiCamTrace(14442): event=surface step=available cam=cam1
+12-30 19:54:27.077 V/MiCamTrace(14442): event=surface step=available cam=cam0
+12-30 19:54:27.138 W/ActivityTaskManager(  715): ActivityRecord idle mService.getTclHandler() = r.occludesParent = true,r.isFocusedActivityOnDisplay():true
+12-30 19:54:27.138 W/ActivityTaskManager(  715): ActivityRecord idle....com.aistudio.micamera.tvkqmx
+12-30 19:54:27.464 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam0 code=v2_pub_-6 durMs=110
+12-30 19:54:27.547 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam0 code=v2_app_IOException durMs=75
+12-30 19:54:27.551 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam0 code=invalid_fields durMs=219 [REDACTED_SECRET]
+12-30 19:54:27.692 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam1 code=v2_pub_-6 durMs=117
+12-30 19:54:27.775 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam1 code=v2_app_IOException durMs=83
+12-30 19:54:27.778 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam1 code=invalid_fields durMs=225 [REDACTED_SECRET]
+12-30 19:54:29.057 V/MiCamTrace(14442): event=quality cam=cam0 req=none actual=stopped tx=0x103 reason=fullscreen_free_decoder site=open_fullscreen
+12-30 19:54:29.059 V/MiCamTrace(14442): event=quality cam=cam1 req=2K actual=pending tx=0x102 reason=fullscreen_upgrade site=open_fullscreen
+12-30 19:54:29.059 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam1 code=null_ticket durMs=0
+12-30 19:54:29.060 V/MiCamTrace(14442): event=screen from=Spotlight to=Fullscreen reason=open_fullscreen durMs=4
+12-30 19:54:29.084 V/MiCamTrace(14442): event=surface step=destroyed cam=cam0
+12-30 19:54:29.085 V/MiCamTrace(14442): event=surface step=null cam=cam0
+12-30 19:54:29.087 V/MiCamTrace(14442): event=surface step=destroyed cam=cam1
+12-30 19:54:29.088 V/MiCamTrace(14442): event=surface step=null cam=cam1
+12-30 19:54:29.101 V/MiCamTrace(14442): event=surface step=null cam=cam1
+12-30 19:54:29.103 V/MiCamTrace(14442): event=surface step=null cam=cam0
+12-30 19:54:29.128 V/MiCamTrace(14442): event=surface step=available cam=cam1
+12-30 19:54:32.127 V/MiCamTrace(14442): event=screen from=Fullscreen to=PiP reason=request_pip durMs=0
+12-30 19:54:32.129 V/MiCamTrace(14442): event=quality cam=cam1 req=360p actual=pending tx=0x102 reason=pip_360p site=request_pip
+12-30 19:54:32.130 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam1 code=null_ticket durMs=0
+12-30 19:54:32.133 V/MiCamTrace(14442): event=lifecycle name=enterPip ok=false feat=false ops=allowed resumed=true focus=true
+12-30 19:54:32.327 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam0 code=v2_pub_-6 durMs=78
+12-30 19:54:32.411 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam0 code=v2_app_IOException durMs=83
+12-30 19:54:32.414 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam0 code=invalid_fields durMs=183 [REDACTED_SECRET]
+12-30 19:54:32.504 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam1 code=v2_pub_-6 durMs=68
+12-30 19:54:32.597 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam1 code=v2_app_IOException durMs=91
+12-30 19:54:32.599 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam1 code=invalid_fields durMs=183 [REDACTED_SECRET]
+12-30 19:54:36.820 V/MiCamTrace(14442): event=quality cam=cam0 req=360p actual=pending tx=0x102 reason=spotlight_cap site=return_spotlight
+12-30 19:54:36.820 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam0 code=null_ticket durMs=0
+12-30 19:54:36.822 V/MiCamTrace(14442): event=screen from=Fullscreen to=Spotlight reason=back_fullscreen_to_spotlight durMs=3
+12-30 19:54:36.822 V/MiCamTrace(14442): event=back screen=Fullscreen action=KEYCODE_BACK consumed=true durMs=4
+12-30 19:54:36.830 V/MiCamTrace(14442): event=surface step=destroyed cam=cam1
+12-30 19:54:36.830 V/MiCamTrace(14442): event=surface step=null cam=cam1
+12-30 19:54:36.838 V/MiCamTrace(14442): event=surface step=null cam=cam1
+12-30 19:54:36.867 V/MiCamTrace(14442): event=surface step=available cam=cam0
+12-30 19:54:36.869 V/MiCamTrace(14442): event=surface step=available cam=cam1
+12-30 19:54:37.024 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam0 code=v2_pub_-6 durMs=75
+12-30 19:54:37.116 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam0 code=v2_app_IOException durMs=91
+12-30 19:54:37.119 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam0 code=invalid_fields durMs=189 [REDACTED_SECRET]
+12-30 19:54:37.224 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam1 code=v2_pub_-6 durMs=86
+12-30 19:54:37.308 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam1 code=v2_app_IOException durMs=83
+12-30 19:54:37.310 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam1 code=invalid_fields durMs=189 [REDACTED_SECRET]
+12-30 19:54:38.383 V/MiCamTrace(14442): event=quality cam=cam1 req=none actual=stopped tx=0x103 reason=fullscreen_free_decoder site=open_fullscreen
+12-30 19:54:38.385 V/MiCamTrace(14442): event=quality cam=cam0 req=2K actual=pending tx=0x102 reason=fullscreen_upgrade site=open_fullscreen
+12-30 19:54:38.386 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam0 code=null_ticket durMs=0
+12-30 19:54:38.386 V/MiCamTrace(14442): event=screen from=Spotlight to=Fullscreen reason=open_fullscreen durMs=4
+12-30 19:54:38.404 V/MiCamTrace(14442): event=surface step=destroyed cam=cam0
+12-30 19:54:38.405 V/MiCamTrace(14442): event=surface step=null cam=cam0
+12-30 19:54:38.408 V/MiCamTrace(14442): event=surface step=destroyed cam=cam1
+12-30 19:54:38.409 V/MiCamTrace(14442): event=surface step=null cam=cam1
+12-30 19:54:38.421 V/MiCamTrace(14442): event=surface step=null cam=cam1
+12-30 19:54:38.422 V/MiCamTrace(14442): event=surface step=null cam=cam0
+12-30 19:54:38.436 V/MiCamTrace(14442): event=surface step=available cam=cam0
+12-30 19:54:41.071 V/MiCamTrace(14442): event=screen from=Fullscreen to=PiP reason=request_pip durMs=0
+12-30 19:54:41.073 V/MiCamTrace(14442): event=lifecycle name=enterPip ok=false feat=false ops=allowed resumed=true focus=true
+12-30 19:54:43.333 V/MiCamTrace(14442): event=quality cam=cam0 req=360p actual=pending tx=0x102 reason=return_spotlight_downgrade site=return_spotlight
+12-30 19:54:43.334 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam0 code=null_ticket durMs=0
+12-30 19:54:43.336 V/MiCamTrace(14442): event=quality cam=cam1 req=360p actual=pending tx=0x102 reason=spotlight_cap site=return_spotlight
+12-30 19:54:43.337 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam1 code=null_ticket durMs=0
+12-30 19:54:43.338 V/MiCamTrace(14442): event=screen from=Fullscreen to=Spotlight reason=back_fullscreen_to_spotlight durMs=6
+12-30 19:54:43.339 V/MiCamTrace(14442): event=back screen=Fullscreen action=KEYCODE_BACK consumed=true durMs=6
+12-30 19:54:43.346 V/MiCamTrace(14442): event=surface step=destroyed cam=cam0
+12-30 19:54:43.347 V/MiCamTrace(14442): event=surface step=null cam=cam0
+12-30 19:54:43.354 V/MiCamTrace(14442): event=surface step=null cam=cam0
+12-30 19:54:43.385 V/MiCamTrace(14442): event=surface step=available cam=cam1
+12-30 19:54:43.388 V/MiCamTrace(14442): event=surface step=available cam=cam0
+12-30 19:54:43.548 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam0 code=v2_pub_-6 durMs=84
+12-30 19:54:43.627 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam0 code=v2_app_IOException durMs=78
+12-30 19:54:43.630 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam0 code=invalid_fields durMs=183 [REDACTED_SECRET]
+12-30 19:54:43.802 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam1 code=v2_pub_-6 durMs=154
+12-30 19:54:43.879 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam1 code=v2_app_IOException durMs=76
+12-30 19:54:43.881 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam1 code=invalid_fields durMs=250 [REDACTED_SECRET]
+12-30 19:54:45.755 W/ActivityTaskManager(  715): ActivityRecord idle mService.getTclHandler() = r.occludesParent = true,r.isFocusedActivityOnDisplay():true
+12-30 19:54:45.755 W/ActivityTaskManager(  715): ActivityRecord idle....com.google.android.apps.tv.launcherx
+12-30 19:54:46.184 V/MiCamTrace(14442): event=lifecycle name=onStop inPip=false finishing=true
+12-30 19:54:46.186 V/MiCamTrace(14442): event=quality cam=cam0 req=none actual=stopped tx=0x103 reason=stop_all site=onStop
+12-30 19:54:46.188 V/MiCamTrace(14442): event=quality cam=cam1 req=none actual=stopped tx=0x103 reason=stop_all site=onStop
+12-30 19:54:46.195 V/MiCamTrace(14442): event=surface step=destroyed cam=cam0
+12-30 19:54:46.196 V/MiCamTrace(14442): event=surface step=null cam=cam0
+12-30 19:54:46.198 V/MiCamTrace(14442): event=surface step=destroyed cam=cam1
+12-30 19:54:46.199 V/MiCamTrace(14442): event=surface step=null cam=cam1
+12-30 19:54:46.202 V/MiCamTrace(14442): event=surface step=null cam=cam1
+12-30 19:54:46.203 V/MiCamTrace(14442): event=surface step=null cam=cam0
+12-30 19:54:46.209 V/MiCamTrace(14442): event=lifecycle name=onDestroy cfg=false
+12-30 19:54:47.357 D/MiCamHotkey(14442): action=OPEN_SPOTLIGHT key=186 scan=401
+12-30 19:54:47.358 V/MiCamTrace(14442): event=hotkey name=key_action action=OPEN_SPOTLIGHT key=186 scan=401
+12-30 19:54:47.407 V/MiCamTrace(14442): event=lifecycle name=onCreate hasSaved=false
+12-30 19:54:47.426 V/MiCamTrace(14442): event=screen from=Spotlight to=Spotlight reason=hotkey_blue durMs=0
+12-30 19:54:47.428 V/MiCamTrace(14442): event=quality cam=cam0 req=360p actual=pending tx=0x102 reason=spotlight_cap site=hotkey_blue
+12-30 19:54:47.429 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam0 code=null_ticket durMs=0
+12-30 19:54:47.432 V/MiCamTrace(14442): event=quality cam=cam1 req=360p actual=pending tx=0x102 reason=spotlight_cap site=hotkey_blue
+12-30 19:54:47.433 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam1 code=null_ticket durMs=0
+12-30 19:54:47.435 V/MiCamTrace(14442): event=lifecycle name=onStart inPip=false
+12-30 19:54:47.517 V/MiCamTrace(14442): event=surface step=available cam=cam1
+12-30 19:54:47.520 V/MiCamTrace(14442): event=surface step=available cam=cam0
+12-30 19:54:47.557 W/ActivityTaskManager(  715): ActivityRecord idle mService.getTclHandler() = r.occludesParent = true,r.isFocusedActivityOnDisplay():true
+12-30 19:54:47.557 W/ActivityTaskManager(  715): ActivityRecord idle....com.aistudio.micamera.tvkqmx
+12-30 19:54:47.726 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam0 code=v2_pub_-6 durMs=130
+12-30 19:54:47.824 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam0 code=v2_app_IOException durMs=96
+12-30 19:54:47.827 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam0 code=invalid_fields durMs=267 [REDACTED_SECRET]
+12-30 19:54:47.933 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam1 code=v2_pub_-6 durMs=86
+12-30 19:54:48.012 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam1 code=v2_app_IOException durMs=78
+12-30 19:54:48.014 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam1 code=invalid_fields durMs=185 [REDACTED_SECRET]
+12-30 19:54:49.003 W/ActivityTaskManager(  715): ActivityRecord idle mService.getTclHandler() = r.occludesParent = true,r.isFocusedActivityOnDisplay():true
+12-30 19:54:49.003 W/ActivityTaskManager(  715): ActivityRecord idle....com.google.android.apps.tv.launcherx
+12-30 19:54:49.450 V/MiCamTrace(14442): event=lifecycle name=onStop inPip=false finishing=true
+12-30 19:54:49.451 V/MiCamTrace(14442): event=quality cam=cam0 req=none actual=stopped tx=0x103 reason=stop_all site=onStop
+12-30 19:54:49.453 V/MiCamTrace(14442): event=quality cam=cam1 req=none actual=stopped tx=0x103 reason=stop_all site=onStop
+12-30 19:54:49.457 V/MiCamTrace(14442): event=surface step=destroyed cam=cam0
+12-30 19:54:49.458 V/MiCamTrace(14442): event=surface step=null cam=cam0
+12-30 19:54:49.461 V/MiCamTrace(14442): event=surface step=destroyed cam=cam1
+12-30 19:54:49.462 V/MiCamTrace(14442): event=surface step=null cam=cam1
+12-30 19:54:49.466 V/MiCamTrace(14442): event=surface step=null cam=cam1
+12-30 19:54:49.467 V/MiCamTrace(14442): event=surface step=null cam=cam0
+12-30 19:54:49.470 V/MiCamTrace(14442): event=lifecycle name=onDestroy cfg=false
+12-30 19:54:50.214 D/MiCamHotkey(14442): action=PIP_MAIN key=185 scan=400
+12-30 19:54:50.214 V/MiCamTrace(14442): event=hotkey name=key_action action=PIP_MAIN key=185 scan=400
+12-30 19:54:50.263 V/MiCamTrace(14442): event=lifecycle name=onCreate hasSaved=false
+12-30 19:54:50.278 V/MiCamTrace(14442): event=screen from=Spotlight to=Fullscreen reason=hotkey_pip durMs=0
+12-30 19:54:50.280 V/MiCamTrace(14442): event=quality cam=cam0 req=360p actual=pending tx=0x102 reason=pip_360p site=hotkey_pip
+12-30 19:54:50.281 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam0 code=null_ticket durMs=0
+12-30 19:54:50.284 V/MiCamTrace(14442): event=lifecycle name=onStart inPip=false
+12-30 19:54:50.336 V/MiCamTrace(14442): event=surface step=available cam=cam0
+12-30 19:54:50.345 V/MiCamTrace(14442): event=lifecycle name=enterPip ok=false feat=false ops=allowed resumed=true focus=false
+12-30 19:54:50.384 W/ActivityTaskManager(  715): ActivityRecord idle mService.getTclHandler() = r.occludesParent = true,r.isFocusedActivityOnDisplay():true
+12-30 19:54:50.384 W/ActivityTaskManager(  715): ActivityRecord idle....com.aistudio.micamera.tvkqmx
+12-30 19:54:50.507 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam0 code=v2_pub_-6 durMs=79
+12-30 19:54:50.604 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam0 code=v2_app_IOException durMs=95
+12-30 19:54:50.611 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam0 code=invalid_fields durMs=206 [REDACTED_SECRET]
+12-30 19:54:50.719 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam1 code=v2_pub_-6 durMs=83
+12-30 19:54:50.812 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam1 code=v2_app_IOException durMs=92
+12-30 19:54:50.815 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam1 code=invalid_fields durMs=202 [REDACTED_SECRET]
+12-30 19:54:51.962 V/MiCamTrace(14442): event=quality cam=cam0 req=360p actual=pending tx=0x102 reason=return_spotlight_downgrade site=return_spotlight
+12-30 19:54:51.962 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam0 code=null_ticket durMs=0
+12-30 19:54:51.964 V/MiCamTrace(14442): event=quality cam=cam1 req=360p actual=pending tx=0x102 reason=spotlight_cap site=return_spotlight
+12-30 19:54:51.965 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam1 code=null_ticket durMs=0
+12-30 19:54:51.965 V/MiCamTrace(14442): event=screen from=Fullscreen to=Spotlight reason=back_fullscreen_to_spotlight durMs=5
+12-30 19:54:51.966 V/MiCamTrace(14442): event=back screen=Fullscreen action=KEYCODE_BACK consumed=true durMs=5
+12-30 19:54:51.977 V/MiCamTrace(14442): event=surface step=destroyed cam=cam0
+12-30 19:54:51.978 V/MiCamTrace(14442): event=surface step=null cam=cam0
+12-30 19:54:51.983 V/MiCamTrace(14442): event=surface step=null cam=cam0
+12-30 19:54:52.008 V/MiCamTrace(14442): event=surface step=available cam=cam1
+12-30 19:54:52.011 V/MiCamTrace(14442): event=surface step=available cam=cam0
+12-30 19:54:53.750 D/MiCamHotkey(14442): action=PIP_GROUND key=184 scan=399
+12-30 19:54:53.751 V/MiCamTrace(14442): event=hotkey name=key_action action=PIP_GROUND key=184 scan=399
+12-30 19:54:53.752 V/MiCamTrace(14442): event=screen from=Spotlight to=Fullscreen reason=hotkey_pip durMs=0
+12-30 19:54:53.753 V/MiCamTrace(14442): event=quality cam=cam0 req=none actual=stopped tx=0x103 reason=pip_free_decoder site=hotkey_pip
+12-30 19:54:53.755 V/MiCamTrace(14442): event=quality cam=cam1 req=360p actual=pending tx=0x102 reason=pip_360p site=hotkey_pip
+12-30 19:54:53.756 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam1 code=null_ticket durMs=0
+12-30 19:54:53.764 V/MiCamTrace(14442): event=surface step=destroyed cam=cam0
+12-30 19:54:53.765 V/MiCamTrace(14442): event=surface step=null cam=cam0
+12-30 19:54:53.767 V/MiCamTrace(14442): event=surface step=destroyed cam=cam1
+12-30 19:54:53.768 V/MiCamTrace(14442): event=surface step=null cam=cam1
+12-30 19:54:53.774 V/MiCamTrace(14442): event=surface step=null cam=cam1
+12-30 19:54:53.775 V/MiCamTrace(14442): event=surface step=null cam=cam0
+12-30 19:54:53.780 V/MiCamTrace(14442): event=surface step=available cam=cam1
+12-30 19:54:53.782 V/MiCamTrace(14442): event=lifecycle name=enterPip ok=false feat=false ops=allowed resumed=true focus=true
+12-30 19:54:54.260 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam0 code=v2_pub_-6 durMs=381
+12-30 19:54:54.366 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam0 code=v2_app_IOException durMs=105
+12-30 19:54:54.368 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam0 code=invalid_fields durMs=507 [REDACTED_SECRET]
+12-30 19:54:54.460 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam1 code=v2_pub_-6 durMs=73
+12-30 19:54:54.562 V/MiCamTrace(14442): event=cs2 step=ticket_try cam=cam1 code=v2_app_IOException durMs=101
+12-30 19:54:54.565 V/MiCamTrace(14442): event=cs2 step=ticket_err cam=cam1 code=invalid_fields durMs=194 [REDACTED_SECRET]
+12-30 19:54:55.647 D/MiCamHotkey(14442): action=STOP_ALL key=183 scan=398
+12-30 19:54:55.648 V/MiCamTrace(14442): event=hotkey name=key_action action=STOP_ALL key=183 scan=398
+12-30 19:54:55.656 D/MiCamHotkey(14442): STOP_ALL: hadActivity=true inPip=false tasksFound=0
+12-30 19:54:55.657 V/MiCamTrace(14442): event=hotkey name=stop_all STOP_ALL: hadActivity=true inPip=false tasksFound=0
+12-30 19:54:55.771 W/ActivityTaskManager(  715): ActivityRecord idle mService.getTclHandler() = r.occludesParent = true,r.isFocusedActivityOnDisplay():true
+12-30 19:54:55.771 W/ActivityTaskManager(  715): ActivityRecord idle....com.google.android.apps.tv.launcherx
+12-30 19:54:56.221 V/MiCamTrace(14442): event=lifecycle name=onStop inPip=false finishing=true
+12-30 19:54:56.223 V/MiCamTrace(14442): event=quality cam=cam1 req=none actual=stopped tx=0x103 reason=stop_all site=onStop
+12-30 19:54:56.227 V/MiCamTrace(14442): event=surface step=destroyed cam=cam1
+12-30 19:54:56.228 V/MiCamTrace(14442): event=surface step=null cam=cam1
+12-30 19:54:56.232 V/MiCamTrace(14442): event=surface step=null cam=cam1
+12-30 19:54:56.235 V/MiCamTrace(14442): event=lifecycle name=onDestroy cfg=false

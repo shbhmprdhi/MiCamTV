@@ -22,6 +22,7 @@ fun CameraVideoSurface(
     onSurfaceChanged: (cameraId: String, surface: Surface?) -> Unit,
     modifier: Modifier = Modifier,
     onSurfaceDestroyed: ((cameraId: String) -> Unit)? = null,
+    onSurfaceDetached: ((cameraId: String, surface: Surface) -> Unit)? = null,
 ) {
     val holder = remember(cameraId) {
         object {
@@ -31,9 +32,16 @@ fun CameraVideoSurface(
 
     DisposableEffect(cameraId) {
         onDispose {
-            onSurfaceChanged(cameraId, null)
-            holder.surface?.release()
+            val s = holder.surface
             holder.surface = null
+            if (s != null) {
+                if (onSurfaceDetached != null) {
+                    onSurfaceDetached(cameraId, s)
+                } else {
+                    onSurfaceChanged(cameraId, null)
+                }
+                s.release()
+            }
         }
     }
 
@@ -46,10 +54,11 @@ fun CameraVideoSurface(
                 isOpaque = true
                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-                        holder.surface?.release()
+                        val old = holder.surface
                         val s = Surface(st)
                         holder.surface = s
                         onSurfaceChanged(cameraId, s)
+                        old?.release()
                     }
 
                     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
@@ -58,9 +67,16 @@ fun CameraVideoSurface(
 
                     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
                         onSurfaceDestroyed?.invoke(cameraId)
-                        onSurfaceChanged(cameraId, null)
-                        holder.surface?.release()
+                        val s = holder.surface
                         holder.surface = null
+                        if (s != null) {
+                            if (onSurfaceDetached != null) {
+                                onSurfaceDetached(cameraId, s)
+                            } else {
+                                onSurfaceChanged(cameraId, null)
+                            }
+                            s.release()
+                        }
                         return true
                     }
 

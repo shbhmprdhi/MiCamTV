@@ -4,6 +4,7 @@ import android.app.Application
 import com.example.data.cloud.XiaomiCloudApi
 import com.example.data.cloud.XiaomiQrAuthClient
 import com.example.data.vault.TinkVaultStore
+import com.example.ui.pip.OverlayPipController
 import com.example.updater.AppUpdater
 
 class MiCameraApp : Application() {
@@ -15,6 +16,8 @@ class MiCameraApp : Application() {
         private set
     lateinit var appUpdater: AppUpdater
         private set
+    lateinit var overlayPipController: OverlayPipController
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -22,6 +25,7 @@ class MiCameraApp : Application() {
         qrAuthClient = XiaomiQrAuthClient()
         cloudApi = XiaomiCloudApi()
         appUpdater = AppUpdater(this)
+        overlayPipController = OverlayPipController(this)
         // Clean up any stale cached APK downloads on startup.
         appUpdater.pruneCache()
     }

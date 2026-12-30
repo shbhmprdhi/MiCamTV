@@ -84,3 +84,122 @@ class Cs2DataChannel<T>(
         }
     }
 }
+
+/**
+ * Byte-stream CS2 DRW channel that reassembles `[BE32 frameSize][frameBytes]` frames (max 4 MiB)
+ * across split TCP reads or reordered UDP chunks.
+ *
+ * Uses `dropOldestOnFull = true` on `CH_MEDIA_RX` (ch=2) so slow decoding never stalls socket reads.
+ */
+class Cs2StreamChannel(
+    private val maxQueuedFrames: Int = 64,
+    private val dropOldestOnFull: Boolean = true,
+) {
+    private val lock = Object()
+    private val reorder = Cs2DataChannel<ByteArray>(maxBufferedPackets = 96, dropOldestOnFull = dropOldestOnFull)
+    private val frameQueue = ArrayDeque<ByteArray>()
+
+    private var rolling = ByteArray(0)
+    private var closed = false
+    private var droppedFrameCount = 0L
+
+    val droppedFrames: Long
+        get() = synchronized(lock) { droppedFrameCount }
+
+    fun push(chunk: ByteArray) {
+        if (chunk.isEmpty()) return
+        synchronized(lock) {
+            if (closed) return
+            appendAndExtractLocked(chunk)
+            lock.notifyAll()
+        }
+    }
+
+    fun pushSeq(seq: Int, chunk: ByteArray) {
+        if (chunk.isEmpty()) return
+        val ordered = reorder.push(seq, chunk)
+        if (ordered.isEmpty()) return
+        synchronized(lock) {
+            if (closed) return
+            for (part in ordered) {
+                appendAndExtractLocked(part)
+            }
+            lock.notifyAll()
+        }
+    }
+
+    fun pollFrame(timeoutMs: Long): ByteArray? {
+        val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(0L)
+        synchronized(lock) {
+            while (frameQueue.isEmpty() && !closed) {
+                val remaining = deadline - System.currentTimeMillis()
+                if (remaining <= 0L) return null
+                runCatching { lock.wait(remaining) }
+            }
+            return frameQueue.removeFirstOrNull()
+        }
+    }
+
+    fun close() {
+        synchronized(lock) {
+            closed = true
+            frameQueue.clear()
+            rolling = ByteArray(0)
+            reorder.reset()
+            lock.notifyAll()
+        }
+    }
+
+    fun reset() {
+        synchronized(lock) {
+            closed = false
+            frameQueue.clear()
+            rolling = ByteArray(0)
+            reorder.reset()
+            droppedFrameCount = 0L
+            lock.notifyAll()
+        }
+    }
+
+    private fun appendAndExtractLocked(chunk: ByteArray) {
+        val combined = ByteArray(rolling.size + chunk.size)
+        if (rolling.isNotEmpty()) {
+            System.arraycopy(rolling, 0, combined, 0, rolling.size)
+        }
+        System.arraycopy(chunk, 0, combined, rolling.size, chunk.size)
+
+        var offset = 0
+        while (combined.size - offset >= 4) {
+            val frameLen = Cs2Framing.readBe32(combined, offset)
+            if (frameLen <= 0 || frameLen > MAX_FRAME_BYTES) {
+                // Corrupt stream framing: drop buffered bytes to avoid unbounded growth
+                offset = combined.size
+                break
+            }
+            if (combined.size - offset < 4 + frameLen) {
+                break
+            }
+            val frame = combined.copyOfRange(offset + 4, offset + 4 + frameLen)
+            offset += 4 + frameLen
+            enqueueFrameLocked(frame)
+        }
+        rolling = if (offset < combined.size) {
+            combined.copyOfRange(offset, combined.size)
+        } else {
+            ByteArray(0)
+        }
+    }
+
+    private fun enqueueFrameLocked(frame: ByteArray) {
+        if (frameQueue.size >= maxQueuedFrames) {
+            if (!dropOldestOnFull) return
+            frameQueue.removeFirstOrNull()
+            droppedFrameCount++
+        }
+        frameQueue.addLast(frame)
+    }
+
+    companion object {
+        const val MAX_FRAME_BYTES = 4 * 1024 * 1024
+    }
+}

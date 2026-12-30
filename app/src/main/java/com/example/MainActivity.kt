@@ -88,13 +88,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        MicamTrace.logLifecycle("onStart", "inPip=$isInPictureInPictureMode")
+        val overlayActive = viewModel.isOverlayPipActive()
+        MicamTrace.logLifecycle("onStart", "inPip=$isInPictureInPictureMode overlay=$overlayActive")
+        val returningFromOverlay = if (overlayActive && !viewModel.hasPendingEnterPipOnResume()) {
+            viewModel.dismissOverlayPipIfActive()
+        } else {
+            false
+        }
         HotkeyController.updateActivityVisibility(
             owner = this,
             visibleOrPip = true,
-            inPip = isInPictureInPictureMode,
+            inPip = isInPictureInPictureMode || viewModel.isOverlayPipActive(),
         )
-        viewModel.onAppStarted(returningFromPip = wasInPip)
+        viewModel.onAppStarted(returningFromPip = wasInPip || returningFromOverlay)
         wasInPip = false
     }
 
@@ -103,7 +109,7 @@ class MainActivity : ComponentActivity() {
         HotkeyController.updateActivityVisibility(
             owner = this,
             visibleOrPip = true,
-            inPip = isInPictureInPictureMode,
+            inPip = isInPictureInPictureMode || viewModel.isOverlayPipActive(),
         )
         viewModel.updateAccessibilityEnabled(HotkeyController.isAccessibilityServiceEnabled(this))
         if (!isFinishing && !isDestroyed && !isInPictureInPictureMode) {
@@ -113,14 +119,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        MicamTrace.logLifecycle("onStop", "inPip=$isInPictureInPictureMode finishing=$isFinishing")
+        val overlayActive = viewModel.isOverlayPipActive()
+        MicamTrace.logLifecycle("onStop", "inPip=$isInPictureInPictureMode overlay=$overlayActive finishing=$isFinishing")
         HotkeyController.updateActivityVisibility(
             owner = this,
-            visibleOrPip = isInPictureInPictureMode,
-            inPip = isInPictureInPictureMode,
+            visibleOrPip = isInPictureInPictureMode || overlayActive,
+            inPip = isInPictureInPictureMode || overlayActive,
         )
         viewModel.onAppStopped(
-            isInPip = isInPictureInPictureMode,
+            isInPip = isInPictureInPictureMode || overlayActive,
             isChangingConfigurations = isChangingConfigurations,
         )
     }
@@ -199,20 +206,14 @@ class MainActivity : ComponentActivity() {
         val isResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         val hasFocus = hasWindowFocus()
 
-        if (!hasPipFeature) {
-            MicamTrace.logLifecycle(
-                "enterPip",
-                "ok=false feat=false ops=$opsLabel resumed=$isResumed focus=$hasFocus",
-            )
-            viewModel.showToast("Picture-in-Picture is not supported on this TV")
-            return
-        }
-        if (opsMode == AppOpsManager.MODE_IGNORED || opsMode == AppOpsManager.MODE_ERRORED) {
-            MicamTrace.logLifecycle(
-                "enterPip",
-                "ok=false feat=true ops=$opsLabel resumed=$isResumed focus=$hasFocus",
-            )
-            viewModel.showToast("Allow Picture-in-Picture in TV Settings → Apps → Mi Camera")
+        if (!hasPipFeature || opsMode == AppOpsManager.MODE_IGNORED || opsMode == AppOpsManager.MODE_ERRORED) {
+            if (tryOverlayFallback(hasPipFeature, opsLabel, isResumed, hasFocus)) return
+            val msg = if (!hasPipFeature) {
+                "Enable 'Display over other apps' for Mi Camera to show the mini-window"
+            } else {
+                "Allow Picture-in-Picture or 'Display over other apps' in TV Settings → Apps → Mi Camera"
+            }
+            viewModel.showToast(msg)
             return
         }
 
@@ -233,21 +234,50 @@ class MainActivity : ComponentActivity() {
                     runCatching { setPictureInPictureParams(basicParams) }
                     entered = enterPictureInPictureMode(basicParams)
                 }
-                MicamTrace.logLifecycle(
-                    "enterPip",
-                    "ok=$entered fb=$fallback feat=true ops=$opsLabel resumed=$isResumed focus=$hasFocus",
-                )
-                if (!entered) {
+                if (entered) {
+                    MicamTrace.logLifecycle(
+                        "enterPip",
+                        "ok=true mode=native fb=$fallback feat=true ops=$opsLabel resumed=$isResumed focus=$hasFocus",
+                    )
+                } else if (!tryOverlayFallback(hasPipFeature, opsLabel, isResumed, hasFocus)) {
+                    MicamTrace.logLifecycle(
+                        "enterPip",
+                        "ok=false mode=native fb=$fallback feat=true ops=$opsLabel resumed=$isResumed focus=$hasFocus",
+                    )
                     viewModel.showToast("Unable to enter Picture-in-Picture on this screen")
                 }
             } catch (t: Throwable) {
-                MicamTrace.logLifecycle(
-                    "enterPip",
-                    "ok=false feat=true ops=$opsLabel resumed=$isResumed focus=$hasFocus err=${t.javaClass.simpleName}",
-                )
-                viewModel.showToast("Unable to enter Picture-in-Picture on this screen")
+                if (!tryOverlayFallback(hasPipFeature, opsLabel, isResumed, hasFocus)) {
+                    MicamTrace.logLifecycle(
+                        "enterPip",
+                        "ok=false feat=true ops=$opsLabel resumed=$isResumed focus=$hasFocus err=${t.javaClass.simpleName}",
+                    )
+                    viewModel.showToast("Unable to enter Picture-in-Picture on this screen")
+                }
             }
         }
+    }
+
+    private fun tryOverlayFallback(
+        hasPipFeature: Boolean,
+        opsLabel: String,
+        isResumed: Boolean,
+        hasFocus: Boolean,
+    ): Boolean {
+        val overlayOk = viewModel.tryEnterOverlayPip()
+        if (overlayOk) {
+            MicamTrace.logLifecycle(
+                "enterPip",
+                "ok=true mode=overlay feat=$hasPipFeature ops=$opsLabel resumed=$isResumed focus=$hasFocus",
+            )
+            runCatching { moveTaskToBack(true) }
+            return true
+        }
+        MicamTrace.logLifecycle(
+            "enterPip",
+            "ok=false mode=overlay_denied feat=$hasPipFeature ops=$opsLabel resumed=$isResumed focus=$hasFocus",
+        )
+        return false
     }
 
     @Suppress("DEPRECATION")

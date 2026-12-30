@@ -12,8 +12,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -136,16 +138,20 @@ class XiaomiCloudApi(
     suspend fun fetchMissTicket(
         session: XiaomiSession,
         did: String,
+        model: String = "",
         deviceToken: String = "",
         onAttemptTrace: ((step: String, code: String, durMs: Long) -> Unit)? = null,
     ): Result<MissTicket> = withContext(Dispatchers.IO) {
         try {
             val keyPair = X25519.generateKeyPair()
             val clientPubHex = HexCodec.encode(keyPair.publicKey)
+            val clientPubB64 = Base64.getEncoder().encodeToString(keyPair.publicKey)
             val reqKeyHex = HexCodec.encode(ByteArray(16).also { random.nextBytes(it) })
             val attempts = buildMissVendorAttempts(
                 did = did,
+                model = model,
                 clientPubHex = clientPubHex,
+                clientPubB64 = clientPubB64,
                 reqKeyHex = reqKeyHex,
                 deviceToken = deviceToken,
             )
@@ -154,7 +160,7 @@ class XiaomiCloudApi(
             for (attempt in attempts) {
                 val t0 = System.currentTimeMillis()
                 try {
-                    val respObj = signedPost(session, attempt.path, attempt.payloadJson)
+                    val respObj = signedPost(session, attempt.url, attempt.payloadJson)
                     val dur = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
                     val ticket = parseMissTicketResponse(
                         did = did,
@@ -171,10 +177,9 @@ class XiaomiCloudApi(
                 } catch (e: Exception) {
                     val dur = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
                     lastError = e
-                    val invalidParam = isInvalidParamError(e)
                     val attemptCode = extractAttemptTraceCode(attempt.label, e)
                     onAttemptTrace?.invoke("ticket_try", attemptCode, dur)
-                    if (!invalidParam) {
+                    if (!shouldRetryMissAttempt(e)) {
                         break
                     }
                 }
@@ -206,7 +211,7 @@ class XiaomiCloudApi(
 
     private fun signedPost(
         session: XiaomiSession,
-        path: String,
+        urlOrPath: String,
         dataJson: String,
     ): JsonObject {
         val cleanSsecurityB64 = session.ssecurityBase64.trim()
@@ -220,7 +225,7 @@ class XiaomiCloudApi(
         val nonce = generateMiioNonce(System.currentTimeMillis(), random)
         val signed = buildSignedFormFields(
             method = "POST",
-            path = path,
+            path = urlOrPath,
             dataJson = dataJson,
             ssecurity = ssecurity,
             nonce12 = nonce,
@@ -250,8 +255,16 @@ class XiaomiCloudApi(
             append("; PassportDeviceId=").append(safeDeviceId)
         }
 
+        val fullUrl = if (urlOrPath.startsWith("https://", ignoreCase = true) ||
+            urlOrPath.startsWith("http://", ignoreCase = true)
+        ) {
+            urlOrPath
+        } else {
+            BASE_URL_IN + urlOrPath
+        }
+
         val req = Request.Builder()
-            .url(BASE_URL_IN + path)
+            .url(fullUrl)
             .header("User-Agent", USER_AGENT)
             .header("Accept-Encoding", "identity")
             .header("x-xiaomi-protocal-flag-cli", "PROTOCAL-HTTP2")
@@ -307,88 +320,78 @@ class XiaomiCloudApi(
         private const val BASE_URL_IN = "https://i2.api.io.mi.com"
         private const val PATH_DEVICE_LIST_PAGE = "/app/v2/home/device_list_page"
         private const val PATH_DEVICE_LIST_LEGACY = "/home/device_list"
-        private const val PATH_MISS_GET_VENDOR = "/app/v2/device/miss_get_vendor"
-        private const val PATH_HOME_RPC_PREFIX = "/app/home/rpc/"
+        const val URL_MISS_GET_VENDOR_IN = "https://i2.api.io.mi.com/app/v2/device/miss_get_vendor"
+        const val URL_MISS_GET_VENDOR_CAM_IN = "https://i2.business.smartcamera.api.io.mi.com/app/v2/device/miss_get_vendor"
+        const val URL_GET_P2P_INFO_CAM_IN = "https://i2.business.smartcamera.api.io.mi.com/miot/camera/app/v2/get_p2p_info"
         private const val MISS_VERSION = "3.2.7.0"
         private const val MAX_DEVICE_PAGES = 10
         private const val MAX_ERROR_CHARS = 80
-        private val SAFE_DID_REGEX = Regex("""^[A-Za-z0-9._-]+$""")
         private val INVALID_PARAM_CODE_REGEX = Regex("""code=-6(?:\D|$)""")
         private val CODE_REGEX = Regex("""code=(-?\d+)""")
+        private val HEX_ONLY_REGEX = Regex("""^[0-9a-fA-F]+$""")
         const val USER_AGENT =
             "Android-14-10.5.201-Redmi-MiCamTV APP/com.xiaomi.mihome APPV/10.5.201"
         private val errorJson = Json { ignoreUnknownKeys = true }
 
+        val MISS_VENDOR_ENDPOINTS = listOf(
+            "api" to URL_MISS_GET_VENDOR_IN,
+            "cam" to URL_MISS_GET_VENDOR_CAM_IN,
+            "p2p" to URL_GET_P2P_INFO_CAM_IN,
+        )
+
         data class MissVendorAttempt(
             val label: String,
-            val path: String,
+            val url: String,
             val payloadJson: String,
         )
 
         /**
-         * Builds ordered MISS vendor negotiation payloads. Subsequent variants are only attempted
-         * when Xiaomi Cloud rejects the preceding request with `code=-6` (invalid parameter).
+         * Builds ordered MISS vendor negotiation requests across the 3 verified endpoints
+         * (`ext_hex_apppub` then `ext_b64_apppub`).
          */
         fun buildMissVendorAttempts(
             did: String,
+            model: String,
             clientPubHex: String,
+            clientPubB64: String,
             reqKeyHex: String,
             deviceToken: String = "",
         ): List<MissVendorAttempt> {
-            val v2PubKey = buildJsonObject {
+            val extHex = buildJsonObject {
                 put("did", did)
+                put("model", model)
+                put("support_vendors", "CS2_TUTK_MTP")
                 put("public_key", clientPubHex)
-                if (deviceToken.isNotBlank()) put("token", deviceToken)
-                put("support_vendors", "CS2")
-                put("p2pkey_version", 1)
                 put("req_key", reqKeyHex)
+                put("p2pkey_version", 1)
                 put("miss_version", MISS_VERSION)
+                put("app_pubkey", clientPubHex)
+                if (deviceToken.isNotBlank()) put("token", deviceToken)
             }.toString()
 
-            val v2AppPubKey = buildJsonObject {
+            val extB64 = buildJsonObject {
                 put("did", did)
-                put("app_pubkey", clientPubHex)
-                put("support_vendors", "CS2")
+                put("model", model)
+                put("support_vendors", "CS2_TUTK_MTP")
+                put("public_key", clientPubHex)
+                put("req_key", reqKeyHex)
+                put("p2pkey_version", 1)
                 put("miss_version", MISS_VERSION)
+                put("app_pubkey", clientPubB64)
+                if (deviceToken.isNotBlank()) put("token", deviceToken)
             }.toString()
 
-            val v2TutkCs2 = buildJsonObject {
-                put("did", did)
-                put("app_pubkey", clientPubHex)
-                put("support_vendor", "TUTK_CS2_MTP")
-                put("support_encrypt", 1)
-            }.toString()
-
-            val list = mutableListOf(
-                MissVendorAttempt("v2_pub", PATH_MISS_GET_VENDOR, v2PubKey),
-                MissVendorAttempt("v2_app", PATH_MISS_GET_VENDOR, v2AppPubKey),
-                MissVendorAttempt("v2_tutk", PATH_MISS_GET_VENDOR, v2TutkCs2),
-            )
-
-            if (SAFE_DID_REGEX.matches(did)) {
-                val rpcPayload = buildJsonObject {
-                    put("id", 1)
-                    put("method", "_sync.miss_get_vendor")
-                    put(
-                        "params",
-                        buildJsonObject {
-                            put("public_key", clientPubHex)
-                            if (deviceToken.isNotBlank()) put("token", deviceToken)
-                            put("support_vendors", "CS2")
-                            put("p2pkey_version", 1)
-                            put("req_key", reqKeyHex)
-                            put("miss_version", MISS_VERSION)
-                        },
-                    )
-                }.toString()
-                list.add(MissVendorAttempt("rpc_sync", "$PATH_HOME_RPC_PREFIX$did", rpcPayload))
+            val out = mutableListOf<MissVendorAttempt>()
+            for ((epTag, url) in MISS_VENDOR_ENDPOINTS) {
+                out.add(MissVendorAttempt("${epTag}_hex", url, extHex))
+                out.add(MissVendorAttempt("${epTag}_b64", url, extB64))
             }
-            return list
+            return out
         }
 
         /**
-         * Parses a MISS vendor response from either `/app/v2/device/miss_get_vendor` or
-         * `_sync.miss_get_vendor` RPC, supporting known field aliases without logging secrets.
+         * Parses a MISS vendor response across all known nested object layouts, integer vendor
+         * enums, hex/Base64 camera public keys, and hex/Base64 signatures.
          */
         fun parseMissTicketResponse(
             did: String,
@@ -396,37 +399,68 @@ class XiaomiCloudApi(
             clientPrivKey: ByteArray,
             respObj: JsonObject,
         ): MissTicket {
-            val rawResult = respObj["result"]?.jsonObject
+            val rawResult = respObj["result"]?.let { elem -> asJsonObjectOrNull(elem) }
                 ?: throw IOException("Missing MISS vendor payload")
-            val resultObj = rawResult["vendor_info"]?.jsonObject
-                ?: rawResult["data"]?.jsonObject
-                ?: rawResult
 
-            val p2pId = firstNonBlank(resultObj, "p2p_id", "p2pid", "uid")
-            val vendor = firstNonBlank(resultObj, "vendor").lowercase().ifBlank { "cs2" }
-            val port = resultObj["port"]?.jsonPrimitive?.intOrNull ?: 32108
-            val camPubHex = firstNonBlank(resultObj, "public_key", "device_pubkey", "dev_pubkey", "pubkey")
-            val signHex = firstNonBlank(resultObj, "sign", "app_sign")
-            val crcKey = firstNonBlank(resultObj, "crc_key", "crcKey")
-            val license = firstNonBlank(resultObj, "license")
-            val initString = firstNonBlank(resultObj, "init_string", "initstring", "init_str")
-            val expireTime = resultObj["expire_time"]?.jsonPrimitive?.longOrNull
-                ?: resultObj["expiretime"]?.jsonPrimitive?.longOrNull
-                ?: 0L
+            val vendorResolved = resolveVendorFromTree(rawResult)
+            val candidates = collectVendorCandidateObjects(rawResult, vendorResolved)
 
-            if (p2pId.isBlank() || camPubHex.length != 64) {
+            val p2pId = firstNonBlankAcross(
+                candidates,
+                "p2p_id",
+                "p2pid",
+                "p2pId",
+                "uid",
+                "did_str",
+            )
+            val port = firstIntAcross(candidates, "port", "lan_port", "p2p_port") ?: 32108
+            val rawCamPub = firstNonBlankAcross(
+                candidates,
+                "device_public_key",
+                "device_public",
+                "dev_public_key",
+                "public_key",
+                "pub_key",
+                "device_pubkey",
+            )
+            val camPubBytes = decode32ByteKey(rawCamPub)
+            val camPubHex = if (camPubBytes != null) HexCodec.encode(camPubBytes) else ""
+
+            val rawSign = firstNonBlankAcross(
+                candidates,
+                "sign",
+                "signature",
+                "device_sign",
+                "auth_sign",
+            )
+            val signHex = normalizeSignToHex(rawSign)
+            val crcKey = firstNonBlankAcross(candidates, "crc_key", "crcKey")
+            val license = firstNonBlankAcross(candidates, "license", "p2p_license")
+            val initString = firstNonBlankAcross(candidates, "init_string", "initstring", "init_str")
+            val expireTime = firstLongAcross(candidates, "expires", "expire_time", "expiretime") ?: 0L
+
+            if (p2pId.isBlank() || camPubBytes == null) {
+                val topKeys = formatSafeKeyNames(rawResult)
+                val nestedKeys = candidates.drop(1).flatMap { it.keys }
+                    .distinct()
+                    .filter { it.matches(SAFE_KEY_NAME_REGEX) }
+                    .take(5)
+                    .joinToString(",")
+                val keyPart = listOf(topKeys, nestedKeys).filter { it.isNotEmpty() }.joinToString(",")
+                    .take(28)
                 throw IOException(
-                    "Invalid MISS ticket fields (p2pOk=${p2pId.isNotBlank()} pubLen=${camPubHex.length} sigOk=${signHex.isNotBlank()})",
+                    "Invalid MISS ticket fields (p2p=${if (p2pId.isNotBlank()) 1 else 0} pub=${camPubBytes?.size ?: rawCamPub.length} sig=${if (signHex.isNotBlank()) 1 else 0} k=$keyPart)",
                 )
             }
-            val camPubBytes = HexCodec.decode(camPubHex)
+
+            // Exact NaCl box.Precompute: HSalsa20(X25519(clientPriv, devPub), ByteArray(16))
             val sharedSecret = X25519.scalarMult(clientPrivKey, camPubBytes)
             val sessionKey = HSalsa20.deriveSessionKey(sharedSecret)
 
             return MissTicket(
                 did = did,
                 p2pId = p2pId,
-                vendor = vendor,
+                vendor = vendorResolved.ifBlank { "cs2" },
                 port = port,
                 cameraPublicKeyHex = camPubHex,
                 clientPrivateKeyHex = HexCodec.encode(clientPrivKey),
@@ -441,18 +475,180 @@ class XiaomiCloudApi(
             )
         }
 
-        private fun firstNonBlank(obj: JsonObject, vararg keys: String): String {
-            for (k in keys) {
-                val v = runCatching { obj[k]?.jsonPrimitive?.contentOrNull }.getOrNull()
-                if (!v.isNullOrBlank()) return v.trim()
+        private val SAFE_KEY_NAME_REGEX = Regex("""^[A-Za-z0-9_]{1,16}$""")
+
+        private fun formatSafeKeyNames(obj: JsonObject): String =
+            obj.keys.filter { it.matches(SAFE_KEY_NAME_REGEX) }.take(5).joinToString(",")
+
+        private fun asJsonObjectOrNull(elem: JsonElement?): JsonObject? = when (elem) {
+            is JsonObject -> elem
+            is JsonPrimitive -> if (elem.isString) {
+                val raw = elem.content.trim()
+                if (raw.startsWith("{")) {
+                    runCatching { errorJson.parseToJsonElement(raw).jsonObject }.getOrNull()
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+            else -> null
+        }
+
+        private fun resolveVendorFromTree(rawResult: JsonObject): String {
+            val vendorElem = rawResult["vendor"]
+            val vendorObj = asJsonObjectOrNull(vendorElem)
+            val candidates = buildList {
+                if (vendorElem is JsonPrimitive) add(vendorElem)
+                rawResult["vendor_name"]?.let { if (it is JsonPrimitive) add(it) }
+                rawResult["p2p_vendor"]?.let { if (it is JsonPrimitive) add(it) }
+                vendorObj?.get("vendor")?.let { if (it is JsonPrimitive) add(it) }
+                vendorObj?.get("name")?.let { if (it is JsonPrimitive) add(it) }
+                rawResult["vendor_params"]?.let { asJsonObjectOrNull(it) }?.get("vendor")?.let {
+                    if (it is JsonPrimitive) add(it)
+                }
+                vendorObj?.get("vendor_params")?.let { asJsonObjectOrNull(it) }?.get("vendor")?.let {
+                    if (it is JsonPrimitive) add(it)
+                }
+            }
+            for (prim in candidates) {
+                val intVal = prim.intOrNull
+                if (intVal != null) {
+                    return mapVendorEnum(intVal)
+                }
+                val s = prim.contentOrNull?.trim().orEmpty()
+                if (s.isNotEmpty()) {
+                    s.toIntOrNull()?.let { return mapVendorEnum(it) }
+                    val low = s.lowercase()
+                    return when {
+                        low.contains("cs2") -> "cs2"
+                        low.contains("tutk") -> "tutk"
+                        low.contains("mtp") -> "mtp"
+                        else -> low
+                    }
+                }
+            }
+            return "cs2"
+        }
+
+        private fun mapVendorEnum(code: Int): String = when (code) {
+            4, 5 -> "cs2"
+            1 -> "tutk"
+            3 -> "mtp"
+            else -> "cs2"
+        }
+
+        private fun collectVendorCandidateObjects(
+            rawResult: JsonObject,
+            vendorName: String,
+        ): List<JsonObject> {
+            val out = mutableListOf<JsonObject>()
+            fun addIfPresent(obj: JsonObject?) {
+                if (obj != null && out.none { it === obj }) out.add(obj)
+            }
+
+            val vendorParams = asJsonObjectOrNull(rawResult["vendor_params"])
+            val vendorObj = asJsonObjectOrNull(rawResult["vendor"])
+            val vendorVendorParams = asJsonObjectOrNull(vendorObj?.get("vendor_params"))
+            val p2pInfo = asJsonObjectOrNull(rawResult["p2p_info"])
+            val dataObj = asJsonObjectOrNull(rawResult["data"])
+
+            addIfPresent(rawResult)
+            addIfPresent(vendorParams)
+            addIfPresent(vendorObj)
+            addIfPresent(vendorVendorParams)
+            addIfPresent(p2pInfo)
+            addIfPresent(dataObj)
+
+            // Vendor-named sub-objects: result.vendor.vendor_params.<v>, result.vendor_params.<v>, result.<v>, result.vendor.<v>
+            val vKeys = listOf(vendorName, vendorName.uppercase(), "cs2", "CS2", "tutk", "TUTK", "mtp", "MTP").distinct()
+            val parents = listOfNotNull(vendorVendorParams, vendorParams, rawResult, vendorObj, p2pInfo, dataObj)
+            for (parent in parents) {
+                for (vk in vKeys) {
+                    addIfPresent(asJsonObjectOrNull(parent[vk]))
+                }
+            }
+
+            // Fallback: check vendor arrays if present
+            for (arrayKey in listOf("vendors", "list", "vendor_list")) {
+                val arr = rawResult[arrayKey] as? JsonArray ?: continue
+                val cs2Match = arr.firstOrNull { item ->
+                    val o = item as? JsonObject ?: return@firstOrNull false
+                    firstNonBlankAcross(listOf(o), "vendor", "vendor_name", "name")
+                        .contains("cs2", ignoreCase = true)
+                } as? JsonObject
+                addIfPresent(cs2Match ?: (arr.firstOrNull() as? JsonObject))
+            }
+            return out
+        }
+
+        private fun firstNonBlankAcross(objs: List<JsonObject>, vararg keys: String): String {
+            for (obj in objs) {
+                for (k in keys) {
+                    val v = runCatching { obj[k]?.jsonPrimitive?.contentOrNull }.getOrNull()
+                    if (!v.isNullOrBlank()) return v.trim()
+                }
             }
             return ""
+        }
+
+        private fun firstIntAcross(objs: List<JsonObject>, vararg keys: String): Int? {
+            for (obj in objs) {
+                for (k in keys) {
+                    val v = runCatching { obj[k]?.jsonPrimitive?.intOrNull }.getOrNull()
+                    if (v != null) return v
+                }
+            }
+            return null
+        }
+
+        private fun firstLongAcross(objs: List<JsonObject>, vararg keys: String): Long? {
+            for (obj in objs) {
+                for (k in keys) {
+                    val v = runCatching { obj[k]?.jsonPrimitive?.longOrNull }.getOrNull()
+                    if (v != null) return v
+                }
+            }
+            return null
+        }
+
+        internal fun decode32ByteKey(raw: String): ByteArray? {
+            val cleaned = raw.trim()
+            if (cleaned.isEmpty()) return null
+            if (cleaned.length == 64 && HEX_ONLY_REGEX.matches(cleaned)) {
+                return runCatching { HexCodec.decode(cleaned) }.getOrNull()?.takeIf { it.size == 32 }
+            }
+            return runCatching { Base64.getDecoder().decode(cleaned) }.getOrNull()?.takeIf { it.size == 32 }
+        }
+
+        internal fun normalizeSignToHex(raw: String): String {
+            val cleaned = raw.trim()
+            if (cleaned.isEmpty()) return ""
+            if (cleaned.length % 2 == 0 && HEX_ONLY_REGEX.matches(cleaned)) {
+                return cleaned.lowercase()
+            }
+            val decoded = runCatching { Base64.getDecoder().decode(cleaned) }.getOrNull()
+            return if (decoded != null && decoded.isNotEmpty()) HexCodec.encode(decoded) else cleaned
         }
 
         fun isInvalidParamError(err: Throwable): Boolean {
             if (err is CloudAuthExpiredException) return false
             val msg = err.message.orEmpty()
             return INVALID_PARAM_CODE_REGEX.containsMatchIn(msg)
+        }
+
+        internal fun shouldRetryMissAttempt(err: Throwable): Boolean {
+            if (err is CloudAuthExpiredException) return false
+            if (isInvalidParamError(err)) return true
+            val msg = err.message.orEmpty()
+            return msg.contains("Invalid MISS ticket", ignoreCase = true) ||
+                msg.contains("Missing MISS vendor", ignoreCase = true) ||
+                msg.contains("Cloud HTTP 404") ||
+                msg.contains("Cloud HTTP 400") ||
+                msg.contains("Cloud HTTP 5") ||
+                msg.contains("Unable to resolve host", ignoreCase = true) ||
+                err is java.net.SocketTimeoutException ||
+                err is java.net.ConnectException
         }
 
         private fun extractAttemptTraceCode(label: String, err: Throwable): String {
