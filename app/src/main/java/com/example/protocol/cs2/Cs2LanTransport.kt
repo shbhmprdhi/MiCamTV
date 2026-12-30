@@ -64,6 +64,7 @@ class Cs2LanTransport(
     )
 
     private val sessionGenCounter = AtomicLong(0L)
+    private val disconnectedGen = AtomicLong(-1L)
     private val txCmdSeq = AtomicInteger(0)
     private val cmdChannel = Cs2StreamChannel(maxQueuedFrames = 64, dropOldestOnFull = false)
     private val mediaChannel = Cs2StreamChannel(maxQueuedFrames = 96, dropOldestOnFull = true)
@@ -472,11 +473,13 @@ class Cs2LanTransport(
                     onTraceStep?.invoke("connect_err", "tcp_rx_${e.javaClass.simpleName}")
                 }
             } finally {
-                if (gen == currentGeneration && !closed) {
+                if (gen == currentGeneration) {
                     cmdChannel.close()
                     mediaChannel.close()
                     wakeAllAckWaiters()
-                    onDisconnected(gen, "tcp_closed")
+                    if (!closed) {
+                        notifyDisconnectedOnce(gen, "tcp_closed", onDisconnected)
+                    }
                 }
             }
         }, "cs2-tcp-rx-$gen").apply {
@@ -509,11 +512,13 @@ class Cs2LanTransport(
                     onTraceStep?.invoke("connect_err", "udp_rx_${e.javaClass.simpleName}")
                 }
             } finally {
-                if (gen == currentGeneration && !closed) {
+                if (gen == currentGeneration) {
                     cmdChannel.close()
                     mediaChannel.close()
                     wakeAllAckWaiters()
-                    onDisconnected(gen, "udp_closed")
+                    if (!closed) {
+                        notifyDisconnectedOnce(gen, "udp_closed", onDisconnected)
+                    }
                 }
             }
         }, "cs2-udp-rx-$gen").apply {
@@ -531,7 +536,13 @@ class Cs2LanTransport(
         if (raw.size < 2 || raw[0] != Cs2Framing.MAGIC_F1) return
         val msgType = raw[1]
         if (msgType == Cs2Framing.MSG_CLOSE || msgType == Cs2Framing.MSG_CLOSE_ALT) {
-            onDisconnected(gen, "peer_close")
+            if (gen == currentGeneration) {
+                closed = true
+                cmdChannel.close()
+                mediaChannel.close()
+                wakeAllAckWaiters()
+                notifyDisconnectedOnce(gen, "peer_close", onDisconnected)
+            }
             return
         }
         if (raw.size < 4 || Cs2Framing.readBe16(raw, 2) != raw.size - 4) return
@@ -555,6 +566,21 @@ class Cs2LanTransport(
                         if (isUdp) mediaChannel.pushSeq(seq, chunk) else mediaChannel.push(chunk)
                     }
                 }
+            }
+        }
+    }
+
+    private fun notifyDisconnectedOnce(
+        gen: Long,
+        reason: String,
+        onDisconnected: (generation: Long, reason: String) -> Unit,
+    ) {
+        while (true) {
+            val prev = disconnectedGen.get()
+            if (prev >= gen) return
+            if (disconnectedGen.compareAndSet(prev, gen)) {
+                onDisconnected(gen, reason)
+                return
             }
         }
     }

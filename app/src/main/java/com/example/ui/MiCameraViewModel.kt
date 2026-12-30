@@ -329,10 +329,9 @@ class MiCameraViewModel(
         sessions.forEach { (id, camSession) ->
             if (id != targetCam.did) {
                 camSession.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder", site = "hotkey_pip")
-            } else {
-                camSession.startPip360pOnly(site = "hotkey_pip")
             }
         }
+        sessions[targetCam.did]?.startPip360pOnly(site = "hotkey_pip")
 
         if (overlayActive) {
             tryEnterOverlayPip(targetCam.did)
@@ -364,10 +363,9 @@ class MiCameraViewModel(
         sessions.forEach { (id, camSession) ->
             if (id != targetId) {
                 camSession.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder", site = "overlay_pip")
-            } else {
-                camSession.startPip360pOnly(site = "overlay_pip")
             }
         }
+        sessions[targetId]?.startPip360pOnly(site = "overlay_pip")
         val ok = controller.showOrSwitch(
             cameraId = cam.did,
             label = cam.name,
@@ -425,12 +423,11 @@ class MiCameraViewModel(
         if (directPipId != null && _uiState.value.suppressControlsForDirectPip) {
             // Cold-start / direct-PiP launch: keep ONLY the target camera at 360p muted.
             sessions.forEach { (id, camSession) ->
-                if (id == directPipId) {
-                    camSession.startPip360pOnly(site = "onStart")
-                } else {
+                if (id != directPipId) {
                     camSession.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder", site = "onStart")
                 }
             }
+            sessions[directPipId]?.startPip360pOnly(site = "onStart")
             return
         }
 
@@ -586,10 +583,9 @@ class MiCameraViewModel(
         sessions.forEach { (id, session) ->
             if (id != cameraId) {
                 session.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder", site = "request_pip")
-            } else {
-                session.forcePip360p(site = "request_pip")
             }
         }
+        sessions[cameraId]?.forcePip360p(site = "request_pip")
         _effects.tryEmit(MainEffect.EnterPictureInPicture)
     }
 
@@ -927,12 +923,11 @@ class MiCameraViewModel(
                         tryEnterOverlayPip(pipTargetId)
                     } else if (pipTargetId != null && _uiState.value.suppressControlsForDirectPip) {
                         sessions.forEach { (id, s) ->
-                            if (id == pipTargetId) {
-                                s.startPip360pOnly(site = "refresh")
-                            } else {
+                            if (id != pipTargetId) {
                                 s.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder", site = "refresh")
                             }
                         }
+                        sessions[pipTargetId]?.startPip360pOnly(site = "refresh")
                     } else {
                         when (val currentScreen = _uiState.value.screen) {
                             TvScreen.Spotlight -> startSpotlightStreams(site = "refresh")

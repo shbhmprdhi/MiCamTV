@@ -544,6 +544,7 @@ class CameraStreamSession(
                 val connected = newTx.connect { generation, reason ->
                     if (transport !== newTx || generation != newTx.currentGeneration) return@connect
                     authed = false
+                    decoder.stopCodec()
                     val dur = (System.currentTimeMillis() - connectStartedAtMs.get()).coerceAtLeast(0L)
                     MicamTrace.logCs2(camLabel, "connect_err", durMs = dur, err = reason)
                     Log.d(TAG, LogSanitizer.sanitize("Stream disconnected: $reason"))

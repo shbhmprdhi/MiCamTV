@@ -73,6 +73,7 @@ class HevcDecoderLadder(
         VideoDimensions(VideoQuality.Q_360P.targetWidth, VideoQuality.Q_360P.targetHeight),
     )
     private var firstFrameReported = false
+    private var hwStallRetried = false
 
     fun attachSurface(surface: Surface?) {
         handler.post {
@@ -94,6 +95,7 @@ class HevcDecoderLadder(
             MicamTrace.section("hevc.reconfig") {
                 currentQuality = quality
                 firstFrameReported = false
+                hwStallRetried = false
                 lastRenderedAtMs = 0L
                 usingSoftwareFallback = false
                 idrGate.reset(VideoDimensions(quality.targetWidth, quality.targetHeight))
@@ -107,6 +109,7 @@ class HevcDecoderLadder(
         handler.post {
             if (released) return@post
             firstFrameReported = false
+            hwStallRetried = false
             lastRenderedAtMs = 0L
             idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
             releaseCodecInternal()
@@ -251,17 +254,20 @@ class HevcDecoderLadder(
         MicamTrace.section("hevc.output") {
             while (!released) {
                 val outIdx = codec.dequeueOutputBuffer(info, 0L)
-                if (outIdx >= 0) {
-                    codec.releaseOutputBuffer(outIdx, true)
-                    renderedAny = true
-                    outCount++
-                } else {
-                    break
+                when {
+                    outIdx >= 0 -> {
+                        codec.releaseOutputBuffer(outIdx, true)
+                        renderedAny = true
+                        outCount++
+                    }
+                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> continue
+                    else -> break
                 }
             }
         }
         val now = System.currentTimeMillis()
         if (renderedAny) {
+            hwStallRetried = false
             lastRenderedAtMs = now
             decodedInWindow += outCount
             if (!firstFrameReported) {
@@ -284,7 +290,10 @@ class HevcDecoderLadder(
 
     private fun handleDecodeFailure() {
         releaseCodecInternal()
-        if (!usingSoftwareFallback) {
+        if (!usingSoftwareFallback && !hwStallRetried) {
+            hwStallRetried = true
+            idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
+        } else if (!usingSoftwareFallback) {
             usingSoftwareFallback = true
             idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
         } else {
@@ -443,7 +452,7 @@ class HevcDecoderLadder(
     companion object {
         private const val TAG = "HevcDecoderLadder"
         private const val INPUT_TIMEOUT_US = 8_000L
-        private const val STALL_TIMEOUT_MS = 2_500L
+        private const val STALL_TIMEOUT_MS = 4_500L
         private const val MAX_QUEUED_FRAMES = 8
         private const val PERF_HEARTBEAT_MS = 5_000L
     }

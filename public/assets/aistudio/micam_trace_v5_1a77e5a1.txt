@@ -1,0 +1,701 @@
+--------- beginning of main
+12-30 21:08:27.909 V/MiCamTrace(18566): event=lifecycle name=onStop inPip=false overlay=true finishing=false
+12-30 21:08:31.070 I/MediaCodec(18566): [0xd82d7230][QIB]V, QIB:9/s, QIB num:10
+12-30 21:08:31.073 D/MediaCodec(18566): stop +
+12-30 21:08:31.074 I/MediaCodec(18566): [0xd82d7230]===V MediaCodec::stop===
+12-30 21:08:31.077 I/MediaCodec(18566): V received kWhatStopCompleted message in state STOPPING
+12-30 21:08:31.078 D/MediaCodec(18566): stop -
+12-30 21:08:31.078 D/MediaCodec(18566): release +
+12-30 21:08:31.078 I/MediaCodec(18566): [0xd82d7230]===V MediaCodec::releaseAsync===
+12-30 21:08:31.079 D/MediaCodec(18566): release -
+12-30 21:08:31.092 I/MediaCodec(18566): V received kWhatReleaseCompleted message in state RELEASING
+12-30 21:08:31.094 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:31.095 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:31.095 W/MediaCodec(18566): no metrics handle found
+12-30 21:08:31.218 D/MiCamHotkey(18566): action=PIP_GROUND key=184 scan=399
+12-30 21:08:31.218 V/MiCamTrace(18566): event=hotkey name=key_action action=PIP_GROUND key=184 scan=399
+12-30 21:08:31.219 V/MiCamTrace(18566): event=screen from=Fullscreen to=Fullscreen reason=hotkey_pip durMs=0
+12-30 21:08:31.221 V/MiCamTrace(18566): event=quality cam=cam0 req=none actual=stopped tx=0x103 reason=pip_free_decoder site=hotkey_pip
+12-30 21:08:31.222 V/MiCamTrace(18566): event=quality cam=cam1 req=360p actual=pending tx=0x102 reason=pip_360p site=hotkey_pip
+12-30 21:08:31.223 V/MiCamTrace(18566): event=cs2 step=connect_start cam=cam1 durMs=0
+12-30 21:08:31.225 V/MiCamTrace(18566): event=surface step=null cam=cam0
+12-30 21:08:31.226 V/MiCamTrace(18566): event=surface step=available cam=cam1
+12-30 21:08:31.249 V/MiCamTrace(18566): event=cs2 step=connect_ok cam=cam1 code=tcp_cached durMs=26
+12-30 21:08:31.361 V/MiCamTrace(18566): event=miss step=auth_ok cam=cam1 durMs=138
+12-30 21:08:31.362 V/MiCamTrace(18566): event=miss step=tx_102_sent cam=cam1 bytes=58 durMs=139
+12-30 21:08:31.574 V/MiCamTrace(18566): event=miss step=rx_first_packet cam=cam1 bytes=44892 durMs=351
+12-30 21:08:31.577 D/MediaCodec(18566): create +c2.mtk.hevc.decoder
+12-30 21:08:31.578 I/MediaCodec(18566): [0xd82e2b40]===V MediaCodec::init c2.mtk.hevc.decoder===
+12-30 21:08:31.578 I/MediaCodec(18566): [0xd82e2b40]mIsVideo:1,mLogVidEnable:1,mLogAudEnable:0,mPrintTimes:10
+12-30 21:08:31.580 D/CCodec  (18566): allocate(c2.mtk.hevc.decoder)
+12-30 21:08:31.581 I/CCodec  (18566): setting up 'default' as default (vendor) store
+12-30 21:08:31.586 I/CCodec  (18566): Created component [c2.mtk.hevc.decoder]
+12-30 21:08:31.599 I/MediaCodec(18566): V received kWhatComponentAllocated message in state INITIALIZING
+12-30 21:08:31.600 D/MediaCodec(18566): create -c2.mtk.hevc.decoder
+12-30 21:08:31.600 D/MediaCodec(18566): configure +
+12-30 21:08:31.601 I/MediaCodec(18566): [0xd82e2b40]===V MediaCodec::configure===
+12-30 21:08:31.601 I/MediaCodec(18566): AMessage(what = 0x00000000) = {
+12-30 21:08:31.601 I/MediaCodec(18566):   string mime = "video/hevc"
+12-30 21:08:31.601 I/MediaCodec(18566):   int32_t width = 640
+12-30 21:08:31.601 I/MediaCodec(18566):   int32_t max-input-size = 262144
+12-30 21:08:31.601 I/MediaCodec(18566):   int32_t height = 360
+12-30 21:08:31.601 I/MediaCodec(18566):   Buffer *csd-0 = 0xc740b010
+12-30 21:08:31.601 I/MediaCodec(18566): }
+12-30 21:08:31.602 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:31.602 I/MediaCodec(18566): [c2.mtk.hevc.decoder] setting surface generation to 19011620
+12-30 21:08:31.602 D/CCodec  (18566): [c2.mtk.hevc.decoder] buffers are bound to CCodec for this session
+12-30 21:08:31.604 D/CCodec  (18566): client requested max input size 262144, which is smaller than what component recommended (1048576); overriding with component recommendation.
+12-30 21:08:31.604 W/CCodec  (18566): This behavior is subject to change. It is recommended that app developers double check whether the requested max input size is in reasonable range.
+12-30 21:08:31.604 D/CCodec  (18566): encoding statistics level = 0
+12-30 21:08:31.604 D/CCodec  (18566): setup formats input: AMessage(what = 0x00000000) = {
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t max-input-size = 1048576
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t width = 640
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t priority = -1
+12-30 21:08:31.604 D/CCodec  (18566):   string mime = "video/hevc"
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t frame-rate = 0
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t height = 360
+12-30 21:08:31.604 D/CCodec  (18566):   Rect crop(0, 0, -1, -1)
+12-30 21:08:31.604 D/CCodec  (18566): }
+12-30 21:08:31.604 D/CCodec  (18566): setup formats output: AMessage(what = 0x00000000) = {
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t android._color-format = 2130708361
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t android._video-scaling = 1
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t sar-width = 1
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t color-standard = 4
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t color-range = 2
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t color-transfer = 3
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t android._dataspace = 259
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t width = 640
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t rotation-degrees = 0
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t sar-height = 1
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t max-width = 0
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t max-height = 0
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t priority = -1
+12-30 21:08:31.604 D/CCodec  (18566):   string mime = "video/raw"
+12-30 21:08:31.604 D/CCodec  (18566):   Rect crop(0, 0, -1, -1)
+12-30 21:08:31.604 D/CCodec  (18566):   Buffer hdr-static-info = {
+12-30 21:08:31.604 D/CCodec  (18566):     00000000:  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  ................
+12-30 21:08:31.604 D/CCodec  (18566):     00000010:  00 00 00 00 00 00 00 00  00                       .........
+12-30 21:08:31.604 D/CCodec  (18566):   }
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t frame-rate = 0
+12-30 21:08:31.604 D/CCodec  (18566):   Buffer hdr10-plus-info = {
+12-30 21:08:31.604 D/CCodec  (18566):   }
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t height = 360
+12-30 21:08:31.604 D/CCodec  (18566):   int32_t color-format = 2130708361
+12-30 21:08:31.604 D/CCodec  (18566): }
+12-30 21:08:31.605 I/MediaCodec(18566): V received kWhatComponentConfigured message in state CONFIGURING
+12-30 21:08:31.605 D/MediaCodec(18566): configure -
+12-30 21:08:31.605 D/MediaCodec(18566): start +
+12-30 21:08:31.605 I/MediaCodec(18566): [0xd82e2b40]===V MediaCodec::start===
+12-30 21:08:31.620 I/MediaCodec(18566): V received kWhatStartCompleted message in state STARTING
+12-30 21:08:31.621 I/MediaCodec(18566): [0xd82e2b40][QIB]V, QIB:1/s, QIB num:1
+12-30 21:08:31.621 D/MediaCodec(18566): start -
+12-30 21:08:31.623 V/MiCamTrace(18566): event=hevc step=config cam=cam1 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 21:08:31.624 V/MiCamTrace(18566): event=quality cam=cam1 req=360p actual=640x360 tx=codec reason=hw_configured site=decoder
+12-30 21:08:31.629 V/MiCamTrace(18566): event=miss step=rx_first_idr cam=cam1 bytes=44892 durMs=405
+12-30 21:08:31.703 I/MediaCodec(18566): [0xd82e2b40][ROB]V, ROB:1/s, ROB num:1
+12-30 21:08:31.706 V/MiCamTrace(18566): event=hevc step=first_frame cam=cam1 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 21:08:31.708 V/MiCamTrace(18566): event=quality cam=cam1 req=360p actual=360p tx=rx_video reason=first_frame site=decoder
+12-30 21:08:32.523 D/MiCamHotkey(18566): action=PIP_MAIN key=185 scan=400
+12-30 21:08:32.523 V/MiCamTrace(18566): event=hotkey name=key_action action=PIP_MAIN key=185 scan=400
+12-30 21:08:32.524 V/MiCamTrace(18566): event=screen from=Fullscreen to=Fullscreen reason=hotkey_pip durMs=0
+12-30 21:08:32.525 V/MiCamTrace(18566): event=quality cam=cam0 req=360p actual=pending tx=0x102 reason=pip_360p site=hotkey_pip
+12-30 21:08:32.526 V/MiCamTrace(18566): event=cs2 step=connect_start cam=cam0 durMs=0
+12-30 21:08:32.527 D/MediaCodec(18566): stop +
+12-30 21:08:32.528 I/MediaCodec(18566): [0xd82e2b40]===V MediaCodec::stop===
+12-30 21:08:32.530 V/MiCamTrace(18566): event=quality cam=cam1 req=none actual=stopped tx=0x103 reason=pip_free_decoder site=hotkey_pip
+12-30 21:08:32.531 I/MediaCodec(18566): V received kWhatStopCompleted message in state STOPPING
+12-30 21:08:32.532 D/MediaCodec(18566): stop -
+12-30 21:08:32.532 D/MediaCodec(18566): release +
+12-30 21:08:32.532 I/MediaCodec(18566): [0xd82e2b40]===V MediaCodec::releaseAsync===
+12-30 21:08:32.533 D/MediaCodec(18566): release -
+12-30 21:08:32.534 V/MiCamTrace(18566): event=surface step=null cam=cam1
+12-30 21:08:32.535 V/MiCamTrace(18566): event=surface step=available cam=cam0
+12-30 21:08:32.546 I/MediaCodec(18566): V received kWhatReleaseCompleted message in state RELEASING
+12-30 21:08:32.548 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:32.548 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:32.548 W/MediaCodec(18566): no metrics handle found
+12-30 21:08:32.561 V/MiCamTrace(18566): event=cs2 step=connect_ok cam=cam0 code=tcp_cached durMs=35
+12-30 21:08:32.681 V/MiCamTrace(18566): event=miss step=auth_ok cam=cam0 durMs=155
+12-30 21:08:32.682 V/MiCamTrace(18566): event=miss step=tx_102_sent cam=cam0 bytes=58 durMs=156
+12-30 21:08:32.927 V/MiCamTrace(18566): event=miss step=rx_first_packet cam=cam0 bytes=51893 durMs=401
+12-30 21:08:32.929 D/MediaCodec(18566): create +c2.mtk.hevc.decoder
+12-30 21:08:32.931 I/MediaCodec(18566): [0xd82e2b40]===V MediaCodec::init c2.mtk.hevc.decoder===
+12-30 21:08:32.931 I/MediaCodec(18566): [0xd82e2b40]mIsVideo:1,mLogVidEnable:1,mLogAudEnable:0,mPrintTimes:10
+12-30 21:08:32.932 D/CCodec  (18566): allocate(c2.mtk.hevc.decoder)
+12-30 21:08:32.933 I/CCodec  (18566): setting up 'default' as default (vendor) store
+12-30 21:08:32.938 I/CCodec  (18566): Created component [c2.mtk.hevc.decoder]
+12-30 21:08:32.952 I/MediaCodec(18566): V received kWhatComponentAllocated message in state INITIALIZING
+12-30 21:08:32.953 D/MediaCodec(18566): create -c2.mtk.hevc.decoder
+12-30 21:08:32.953 D/MediaCodec(18566): configure +
+12-30 21:08:32.954 I/MediaCodec(18566): [0xd82e2b40]===V MediaCodec::configure===
+12-30 21:08:32.954 I/MediaCodec(18566): AMessage(what = 0x00000000) = {
+12-30 21:08:32.954 I/MediaCodec(18566):   string mime = "video/hevc"
+12-30 21:08:32.954 I/MediaCodec(18566):   int32_t width = 640
+12-30 21:08:32.954 I/MediaCodec(18566):   int32_t max-input-size = 262144
+12-30 21:08:32.954 I/MediaCodec(18566):   int32_t height = 360
+12-30 21:08:32.954 I/MediaCodec(18566):   Buffer *csd-0 = 0xc740fc10
+12-30 21:08:32.954 I/MediaCodec(18566): }
+12-30 21:08:32.954 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:32.954 I/MediaCodec(18566): [c2.mtk.hevc.decoder] setting surface generation to 19011621
+12-30 21:08:32.954 D/CCodec  (18566): [c2.mtk.hevc.decoder] buffers are bound to CCodec for this session
+12-30 21:08:32.957 D/CCodec  (18566): client requested max input size 262144, which is smaller than what component recommended (1048576); overriding with component recommendation.
+12-30 21:08:32.957 W/CCodec  (18566): This behavior is subject to change. It is recommended that app developers double check whether the requested max input size is in reasonable range.
+12-30 21:08:32.957 D/CCodec  (18566): encoding statistics level = 0
+12-30 21:08:32.957 D/CCodec  (18566): setup formats input: AMessage(what = 0x00000000) = {
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t max-input-size = 1048576
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t width = 640
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t priority = -1
+12-30 21:08:32.957 D/CCodec  (18566):   string mime = "video/hevc"
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t frame-rate = 0
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t height = 360
+12-30 21:08:32.957 D/CCodec  (18566):   Rect crop(0, 0, -1, -1)
+12-30 21:08:32.957 D/CCodec  (18566): }
+12-30 21:08:32.957 D/CCodec  (18566): setup formats output: AMessage(what = 0x00000000) = {
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t android._color-format = 2130708361
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t android._video-scaling = 1
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t sar-width = 1
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t color-standard = 4
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t color-range = 2
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t color-transfer = 3
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t android._dataspace = 259
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t width = 640
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t rotation-degrees = 0
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t sar-height = 1
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t max-width = 0
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t max-height = 0
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t priority = -1
+12-30 21:08:32.957 D/CCodec  (18566):   string mime = "video/raw"
+12-30 21:08:32.957 D/CCodec  (18566):   Rect crop(0, 0, -1, -1)
+12-30 21:08:32.957 D/CCodec  (18566):   Buffer hdr-static-info = {
+12-30 21:08:32.957 D/CCodec  (18566):     00000000:  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  ................
+12-30 21:08:32.957 D/CCodec  (18566):     00000010:  00 00 00 00 00 00 00 00  00                       .........
+12-30 21:08:32.957 D/CCodec  (18566):   }
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t frame-rate = 0
+12-30 21:08:32.957 D/CCodec  (18566):   Buffer hdr10-plus-info = {
+12-30 21:08:32.957 D/CCodec  (18566):   }
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t height = 360
+12-30 21:08:32.957 D/CCodec  (18566):   int32_t color-format = 2130708361
+12-30 21:08:32.957 D/CCodec  (18566): }
+12-30 21:08:32.957 I/MediaCodec(18566): V received kWhatComponentConfigured message in state CONFIGURING
+12-30 21:08:32.958 D/MediaCodec(18566): configure -
+12-30 21:08:32.958 D/MediaCodec(18566): start +
+12-30 21:08:32.958 I/MediaCodec(18566): [0xd82e2b40]===V MediaCodec::start===
+12-30 21:08:32.974 I/MediaCodec(18566): V received kWhatStartCompleted message in state STARTING
+12-30 21:08:32.975 I/MediaCodec(18566): [0xd82e2b40][QIB]V, QIB:1/s, QIB num:1
+12-30 21:08:32.975 D/MediaCodec(18566): start -
+12-30 21:08:32.977 V/MiCamTrace(18566): event=hevc step=config cam=cam0 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 21:08:32.979 V/MiCamTrace(18566): event=quality cam=cam0 req=360p actual=640x360 tx=codec reason=hw_configured site=decoder
+12-30 21:08:32.983 V/MiCamTrace(18566): event=miss step=rx_first_idr cam=cam0 bytes=51893 durMs=457
+12-30 21:08:33.126 I/MediaCodec(18566): [0xd82e2b40][ROB]V, ROB:1/s, ROB num:1
+12-30 21:08:33.129 V/MiCamTrace(18566): event=hevc step=first_frame cam=cam0 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 21:08:33.130 V/MiCamTrace(18566): event=quality cam=cam0 req=360p actual=360p tx=rx_video reason=first_frame site=decoder
+12-30 21:08:33.981 I/MediaCodec(18566): [0xd82e2b40][QIB]V, QIB:17/s, QIB num:18
+12-30 21:08:34.126 I/MediaCodec(18566): [0xd82e2b40][ROB]V, ROB:17/s, ROB num:18
+12-30 21:08:34.323 D/MiCamHotkey(18566): action=PIP_GROUND key=184 scan=399
+12-30 21:08:34.323 V/MiCamTrace(18566): event=hotkey name=key_action action=PIP_GROUND key=184 scan=399
+12-30 21:08:34.324 V/MiCamTrace(18566): event=screen from=Fullscreen to=Fullscreen reason=hotkey_pip durMs=0
+12-30 21:08:34.324 D/MediaCodec(18566): stop +
+12-30 21:08:34.325 I/MediaCodec(18566): [0xd82e2b40]===V MediaCodec::stop===
+12-30 21:08:34.325 V/MiCamTrace(18566): event=quality cam=cam0 req=none actual=stopped tx=0x103 reason=pip_free_decoder site=hotkey_pip
+12-30 21:08:34.327 I/MediaCodec(18566): V received kWhatStopCompleted message in state STOPPING
+12-30 21:08:34.328 D/MediaCodec(18566): stop -
+12-30 21:08:34.328 D/MediaCodec(18566): release +
+12-30 21:08:34.328 I/MediaCodec(18566): [0xd82e2b40]===V MediaCodec::releaseAsync===
+12-30 21:08:34.330 D/MediaCodec(18566): release -
+12-30 21:08:34.330 V/MiCamTrace(18566): event=quality cam=cam1 req=360p actual=pending tx=0x102 reason=pip_360p site=hotkey_pip
+12-30 21:08:34.331 V/MiCamTrace(18566): event=cs2 step=connect_start cam=cam1 durMs=0
+12-30 21:08:34.334 V/MiCamTrace(18566): event=surface step=null cam=cam0
+12-30 21:08:34.335 V/MiCamTrace(18566): event=surface step=available cam=cam1
+12-30 21:08:34.343 I/MediaCodec(18566): V received kWhatReleaseCompleted message in state RELEASING
+12-30 21:08:34.344 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:34.345 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:34.345 W/MediaCodec(18566): no metrics handle found
+12-30 21:08:34.361 V/MiCamTrace(18566): event=cs2 step=connect_ok cam=cam1 code=tcp_cached durMs=31
+12-30 21:08:34.461 V/MiCamTrace(18566): event=miss step=auth_ok cam=cam1 durMs=130
+12-30 21:08:34.462 V/MiCamTrace(18566): event=miss step=tx_102_sent cam=cam1 bytes=58 durMs=131
+12-30 21:08:34.667 V/MiCamTrace(18566): event=miss step=rx_first_packet cam=cam1 bytes=44903 durMs=336
+12-30 21:08:34.669 D/MediaCodec(18566): create +c2.mtk.hevc.decoder
+12-30 21:08:34.670 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::init c2.mtk.hevc.decoder===
+12-30 21:08:34.670 I/MediaCodec(18566): [0xd82dd900]mIsVideo:1,mLogVidEnable:1,mLogAudEnable:0,mPrintTimes:10
+12-30 21:08:34.671 D/CCodec  (18566): allocate(c2.mtk.hevc.decoder)
+12-30 21:08:34.672 I/CCodec  (18566): setting up 'default' as default (vendor) store
+12-30 21:08:34.678 I/CCodec  (18566): Created component [c2.mtk.hevc.decoder]
+12-30 21:08:34.691 I/MediaCodec(18566): V received kWhatComponentAllocated message in state INITIALIZING
+12-30 21:08:34.691 D/MediaCodec(18566): create -c2.mtk.hevc.decoder
+12-30 21:08:34.692 D/MediaCodec(18566): configure +
+12-30 21:08:34.693 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::configure===
+12-30 21:08:34.693 I/MediaCodec(18566): AMessage(what = 0x00000000) = {
+12-30 21:08:34.693 I/MediaCodec(18566):   string mime = "video/hevc"
+12-30 21:08:34.693 I/MediaCodec(18566):   int32_t width = 640
+12-30 21:08:34.693 I/MediaCodec(18566):   int32_t max-input-size = 262144
+12-30 21:08:34.693 I/MediaCodec(18566):   int32_t height = 360
+12-30 21:08:34.693 I/MediaCodec(18566):   Buffer *csd-0 = 0xc7416e10
+12-30 21:08:34.693 I/MediaCodec(18566): }
+12-30 21:08:34.693 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:34.693 I/MediaCodec(18566): [c2.mtk.hevc.decoder] setting surface generation to 19011622
+12-30 21:08:34.693 D/CCodec  (18566): [c2.mtk.hevc.decoder] buffers are bound to CCodec for this session
+12-30 21:08:34.695 D/CCodec  (18566): client requested max input size 262144, which is smaller than what component recommended (1048576); overriding with component recommendation.
+12-30 21:08:34.695 W/CCodec  (18566): This behavior is subject to change. It is recommended that app developers double check whether the requested max input size is in reasonable range.
+12-30 21:08:34.695 D/CCodec  (18566): encoding statistics level = 0
+12-30 21:08:34.695 D/CCodec  (18566): setup formats input: AMessage(what = 0x00000000) = {
+12-30 21:08:34.695 D/CCodec  (18566):   int32_t max-input-size = 1048576
+12-30 21:08:34.695 D/CCodec  (18566):   int32_t width = 640
+12-30 21:08:34.695 D/CCodec  (18566):   int32_t priority = -1
+12-30 21:08:34.695 D/CCodec  (18566):   string mime = "video/hevc"
+12-30 21:08:34.695 D/CCodec  (18566):   int32_t frame-rate = 0
+12-30 21:08:34.695 D/CCodec  (18566):   int32_t height = 360
+12-30 21:08:34.695 D/CCodec  (18566):   Rect crop(0, 0, -1, -1)
+12-30 21:08:34.695 D/CCodec  (18566): }
+12-30 21:08:34.696 D/CCodec  (18566): setup formats output: AMessage(what = 0x00000000) = {
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t android._color-format = 2130708361
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t android._video-scaling = 1
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t sar-width = 1
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t color-standard = 4
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t color-range = 2
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t color-transfer = 3
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t android._dataspace = 259
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t width = 640
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t rotation-degrees = 0
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t sar-height = 1
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t max-width = 0
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t max-height = 0
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t priority = -1
+12-30 21:08:34.696 D/CCodec  (18566):   string mime = "video/raw"
+12-30 21:08:34.696 D/CCodec  (18566):   Rect crop(0, 0, -1, -1)
+12-30 21:08:34.696 D/CCodec  (18566):   Buffer hdr-static-info = {
+12-30 21:08:34.696 D/CCodec  (18566):     00000000:  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  ................
+12-30 21:08:34.696 D/CCodec  (18566):     00000010:  00 00 00 00 00 00 00 00  00                       .........
+12-30 21:08:34.696 D/CCodec  (18566):   }
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t frame-rate = 0
+12-30 21:08:34.696 D/CCodec  (18566):   Buffer hdr10-plus-info = {
+12-30 21:08:34.696 D/CCodec  (18566):   }
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t height = 360
+12-30 21:08:34.696 D/CCodec  (18566):   int32_t color-format = 2130708361
+12-30 21:08:34.696 D/CCodec  (18566): }
+12-30 21:08:34.696 I/MediaCodec(18566): V received kWhatComponentConfigured message in state CONFIGURING
+12-30 21:08:34.696 D/MediaCodec(18566): configure -
+12-30 21:08:34.696 D/MediaCodec(18566): start +
+12-30 21:08:34.697 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::start===
+12-30 21:08:34.711 I/MediaCodec(18566): V received kWhatStartCompleted message in state STARTING
+12-30 21:08:34.712 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:1/s, QIB num:1
+12-30 21:08:34.713 D/MediaCodec(18566): start -
+12-30 21:08:34.715 V/MiCamTrace(18566): event=hevc step=config cam=cam1 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 21:08:34.716 V/MiCamTrace(18566): event=quality cam=cam1 req=360p actual=640x360 tx=codec reason=hw_configured site=decoder
+12-30 21:08:34.722 V/MiCamTrace(18566): event=miss step=rx_first_idr cam=cam1 bytes=44903 durMs=389
+12-30 21:08:34.793 I/MediaCodec(18566): [0xd82dd900][ROB]V, ROB:1/s, ROB num:1
+12-30 21:08:34.797 V/MiCamTrace(18566): event=hevc step=first_frame cam=cam1 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 21:08:34.798 V/MiCamTrace(18566): event=quality cam=cam1 req=360p actual=360p tx=rx_video reason=first_frame site=decoder
+12-30 21:08:35.178 D/MiCamHotkey(18566): action=PIP_MAIN key=185 scan=400
+12-30 21:08:35.178 V/MiCamTrace(18566): event=hotkey name=key_action action=PIP_MAIN key=185 scan=400
+12-30 21:08:35.179 V/MiCamTrace(18566): event=screen from=Fullscreen to=Fullscreen reason=hotkey_pip durMs=0
+12-30 21:08:35.180 V/MiCamTrace(18566): event=quality cam=cam0 req=360p actual=pending tx=0x102 reason=pip_360p site=hotkey_pip
+12-30 21:08:35.180 V/MiCamTrace(18566): event=cs2 step=connect_start cam=cam0 durMs=0
+12-30 21:08:35.181 D/MediaCodec(18566): stop +
+12-30 21:08:35.182 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::stop===
+12-30 21:08:35.183 V/MiCamTrace(18566): event=quality cam=cam1 req=none actual=stopped tx=0x103 reason=pip_free_decoder site=hotkey_pip
+12-30 21:08:35.186 V/MiCamTrace(18566): event=surface step=null cam=cam1
+12-30 21:08:35.186 I/MediaCodec(18566): V received kWhatStopCompleted message in state STOPPING
+12-30 21:08:35.187 D/MediaCodec(18566): stop -
+12-30 21:08:35.187 D/MediaCodec(18566): release +
+12-30 21:08:35.187 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::releaseAsync===
+12-30 21:08:35.188 V/MiCamTrace(18566): event=surface step=available cam=cam0
+12-30 21:08:35.188 D/MediaCodec(18566): release -
+12-30 21:08:35.200 I/MediaCodec(18566): V received kWhatReleaseCompleted message in state RELEASING
+12-30 21:08:35.203 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:35.204 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:35.204 W/MediaCodec(18566): no metrics handle found
+12-30 21:08:35.213 V/MiCamTrace(18566): event=cs2 step=connect_ok cam=cam0 code=tcp_cached durMs=32
+12-30 21:08:35.372 V/MiCamTrace(18566): event=miss step=auth_ok cam=cam0 durMs=191
+12-30 21:08:35.373 V/MiCamTrace(18566): event=miss step=tx_102_sent cam=cam0 bytes=58 durMs=192
+12-30 21:08:35.549 V/MiCamTrace(18566): event=miss step=rx_first_packet cam=cam0 bytes=51935 durMs=368
+12-30 21:08:35.552 D/MediaCodec(18566): create +c2.mtk.hevc.decoder
+12-30 21:08:35.553 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::init c2.mtk.hevc.decoder===
+12-30 21:08:35.553 I/MediaCodec(18566): [0xd82dd900]mIsVideo:1,mLogVidEnable:1,mLogAudEnable:0,mPrintTimes:10
+12-30 21:08:35.554 D/CCodec  (18566): allocate(c2.mtk.hevc.decoder)
+12-30 21:08:35.555 I/CCodec  (18566): setting up 'default' as default (vendor) store
+12-30 21:08:35.560 I/CCodec  (18566): Created component [c2.mtk.hevc.decoder]
+12-30 21:08:35.574 I/MediaCodec(18566): V received kWhatComponentAllocated message in state INITIALIZING
+12-30 21:08:35.575 D/MediaCodec(18566): create -c2.mtk.hevc.decoder
+12-30 21:08:35.575 D/MediaCodec(18566): configure +
+12-30 21:08:35.576 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::configure===
+12-30 21:08:35.576 I/MediaCodec(18566): AMessage(what = 0x00000000) = {
+12-30 21:08:35.576 I/MediaCodec(18566):   string mime = "video/hevc"
+12-30 21:08:35.576 I/MediaCodec(18566):   int32_t width = 640
+12-30 21:08:35.576 I/MediaCodec(18566):   int32_t max-input-size = 262144
+12-30 21:08:35.576 I/MediaCodec(18566):   int32_t height = 360
+12-30 21:08:35.576 I/MediaCodec(18566):   Buffer *csd-0 = 0xc740c190
+12-30 21:08:35.576 I/MediaCodec(18566): }
+12-30 21:08:35.577 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:35.577 I/MediaCodec(18566): [c2.mtk.hevc.decoder] setting surface generation to 19011623
+12-30 21:08:35.577 D/CCodec  (18566): [c2.mtk.hevc.decoder] buffers are bound to CCodec for this session
+12-30 21:08:35.579 D/CCodec  (18566): client requested max input size 262144, which is smaller than what component recommended (1048576); overriding with component recommendation.
+12-30 21:08:35.579 W/CCodec  (18566): This behavior is subject to change. It is recommended that app developers double check whether the requested max input size is in reasonable range.
+12-30 21:08:35.579 D/CCodec  (18566): encoding statistics level = 0
+12-30 21:08:35.579 D/CCodec  (18566): setup formats input: AMessage(what = 0x00000000) = {
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t max-input-size = 1048576
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t width = 640
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t priority = -1
+12-30 21:08:35.579 D/CCodec  (18566):   string mime = "video/hevc"
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t frame-rate = 0
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t height = 360
+12-30 21:08:35.579 D/CCodec  (18566):   Rect crop(0, 0, -1, -1)
+12-30 21:08:35.579 D/CCodec  (18566): }
+12-30 21:08:35.579 D/CCodec  (18566): setup formats output: AMessage(what = 0x00000000) = {
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t android._color-format = 2130708361
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t android._video-scaling = 1
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t sar-width = 1
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t color-standard = 4
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t color-range = 2
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t color-transfer = 3
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t android._dataspace = 259
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t width = 640
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t rotation-degrees = 0
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t sar-height = 1
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t max-width = 0
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t max-height = 0
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t priority = -1
+12-30 21:08:35.579 D/CCodec  (18566):   string mime = "video/raw"
+12-30 21:08:35.579 D/CCodec  (18566):   Rect crop(0, 0, -1, -1)
+12-30 21:08:35.579 D/CCodec  (18566):   Buffer hdr-static-info = {
+12-30 21:08:35.579 D/CCodec  (18566):     00000000:  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  ................
+12-30 21:08:35.579 D/CCodec  (18566):     00000010:  00 00 00 00 00 00 00 00  00                       .........
+12-30 21:08:35.579 D/CCodec  (18566):   }
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t frame-rate = 0
+12-30 21:08:35.579 D/CCodec  (18566):   Buffer hdr10-plus-info = {
+12-30 21:08:35.579 D/CCodec  (18566):   }
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t height = 360
+12-30 21:08:35.579 D/CCodec  (18566):   int32_t color-format = 2130708361
+12-30 21:08:35.579 D/CCodec  (18566): }
+12-30 21:08:35.580 I/MediaCodec(18566): V received kWhatComponentConfigured message in state CONFIGURING
+12-30 21:08:35.580 D/MediaCodec(18566): configure -
+12-30 21:08:35.580 D/MediaCodec(18566): start +
+12-30 21:08:35.581 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::start===
+12-30 21:08:35.596 I/MediaCodec(18566): V received kWhatStartCompleted message in state STARTING
+12-30 21:08:35.597 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:1/s, QIB num:1
+12-30 21:08:35.597 D/MediaCodec(18566): start -
+12-30 21:08:35.599 V/MiCamTrace(18566): event=hevc step=config cam=cam0 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 21:08:35.601 V/MiCamTrace(18566): event=quality cam=cam0 req=360p actual=640x360 tx=codec reason=hw_configured site=decoder
+12-30 21:08:35.604 V/MiCamTrace(18566): event=miss step=rx_first_idr cam=cam0 bytes=51935 durMs=423
+12-30 21:08:35.737 I/MediaCodec(18566): [0xd82dd900][ROB]V, ROB:1/s, ROB num:1
+12-30 21:08:35.741 V/MiCamTrace(18566): event=hevc step=first_frame cam=cam0 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 21:08:35.742 V/MiCamTrace(18566): event=quality cam=cam0 req=360p actual=360p tx=rx_video reason=first_frame site=decoder
+12-30 21:08:36.641 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:17/s, QIB num:18
+12-30 21:08:36.784 I/MediaCodec(18566): [0xd82dd900][ROB]V, ROB:17/s, ROB num:18
+12-30 21:08:37.630 D/MiCamHotkey(18566): action=PIP_MAIN key=185 scan=400
+12-30 21:08:37.631 V/MiCamTrace(18566): event=hotkey name=key_action action=PIP_MAIN key=185 scan=400
+12-30 21:08:37.698 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:15/s, QIB num:33
+12-30 21:08:37.842 I/MediaCodec(18566): [0xd82dd900][ROB]V, ROB:15/s, ROB num:33
+12-30 21:08:38.764 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:15/s, QIB num:48
+12-30 21:08:38.906 I/MediaCodec(18566): [0xd82dd900][ROB]V, ROB:15/s, ROB num:48
+12-30 21:08:39.037 D/MiCamHotkey(18566): action=PIP_MAIN key=185 scan=400
+12-30 21:08:39.037 V/MiCamTrace(18566): event=hotkey name=key_action action=PIP_MAIN key=185 scan=400
+12-30 21:08:39.656 D/MiCamHotkey(18566): action=PIP_GROUND key=184 scan=399
+12-30 21:08:39.656 V/MiCamTrace(18566): event=hotkey name=key_action action=PIP_GROUND key=184 scan=399
+12-30 21:08:39.657 V/MiCamTrace(18566): event=screen from=Fullscreen to=Fullscreen reason=hotkey_pip durMs=0
+12-30 21:08:39.658 D/MediaCodec(18566): stop +
+12-30 21:08:39.659 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::stop===
+12-30 21:08:39.659 V/MiCamTrace(18566): event=quality cam=cam0 req=none actual=stopped tx=0x103 reason=pip_free_decoder site=hotkey_pip
+12-30 21:08:39.662 I/MediaCodec(18566): V received kWhatStopCompleted message in state STOPPING
+12-30 21:08:39.663 D/MediaCodec(18566): stop -
+12-30 21:08:39.663 D/MediaCodec(18566): release +
+12-30 21:08:39.663 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::releaseAsync===
+12-30 21:08:39.664 D/MediaCodec(18566): release -
+12-30 21:08:39.665 V/MiCamTrace(18566): event=quality cam=cam1 req=360p actual=pending tx=0x102 reason=pip_360p site=hotkey_pip
+12-30 21:08:39.666 V/MiCamTrace(18566): event=cs2 step=connect_start cam=cam1 durMs=0
+12-30 21:08:39.668 V/MiCamTrace(18566): event=surface step=null cam=cam0
+12-30 21:08:39.669 V/MiCamTrace(18566): event=surface step=available cam=cam1
+12-30 21:08:39.685 I/MediaCodec(18566): V received kWhatReleaseCompleted message in state RELEASING
+12-30 21:08:39.689 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:39.690 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:39.690 W/MediaCodec(18566): no metrics handle found
+12-30 21:08:39.706 V/MiCamTrace(18566): event=cs2 step=connect_ok cam=cam1 code=tcp_cached durMs=40
+12-30 21:08:39.844 V/MiCamTrace(18566): event=miss step=auth_ok cam=cam1 durMs=178
+12-30 21:08:39.845 V/MiCamTrace(18566): event=miss step=tx_102_sent cam=cam1 bytes=58 durMs=179
+12-30 21:08:40.044 V/MiCamTrace(18566): event=miss step=rx_first_packet cam=cam1 bytes=44759 durMs=378
+12-30 21:08:40.046 D/MediaCodec(18566): create +c2.mtk.hevc.decoder
+12-30 21:08:40.048 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::init c2.mtk.hevc.decoder===
+12-30 21:08:40.048 I/MediaCodec(18566): [0xd82dd900]mIsVideo:1,mLogVidEnable:1,mLogAudEnable:0,mPrintTimes:10
+12-30 21:08:40.049 D/CCodec  (18566): allocate(c2.mtk.hevc.decoder)
+12-30 21:08:40.054 I/CCodec  (18566): setting up 'default' as default (vendor) store
+12-30 21:08:40.060 I/CCodec  (18566): Created component [c2.mtk.hevc.decoder]
+12-30 21:08:40.078 I/MediaCodec(18566): V received kWhatComponentAllocated message in state INITIALIZING
+12-30 21:08:40.079 D/MediaCodec(18566): create -c2.mtk.hevc.decoder
+12-30 21:08:40.079 D/MediaCodec(18566): configure +
+12-30 21:08:40.080 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::configure===
+12-30 21:08:40.081 I/MediaCodec(18566): AMessage(what = 0x00000000) = {
+12-30 21:08:40.081 I/MediaCodec(18566):   string mime = "video/hevc"
+12-30 21:08:40.081 I/MediaCodec(18566):   int32_t width = 640
+12-30 21:08:40.081 I/MediaCodec(18566):   int32_t max-input-size = 262144
+12-30 21:08:40.081 I/MediaCodec(18566):   int32_t height = 360
+12-30 21:08:40.081 I/MediaCodec(18566):   Buffer *csd-0 = 0xc740c550
+12-30 21:08:40.081 I/MediaCodec(18566): }
+12-30 21:08:40.081 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:40.081 I/MediaCodec(18566): [c2.mtk.hevc.decoder] setting surface generation to 19011624
+12-30 21:08:40.081 D/CCodec  (18566): [c2.mtk.hevc.decoder] buffers are bound to CCodec for this session
+12-30 21:08:40.084 D/CCodec  (18566): client requested max input size 262144, which is smaller than what component recommended (1048576); overriding with component recommendation.
+12-30 21:08:40.084 W/CCodec  (18566): This behavior is subject to change. It is recommended that app developers double check whether the requested max input size is in reasonable range.
+12-30 21:08:40.084 D/CCodec  (18566): encoding statistics level = 0
+12-30 21:08:40.084 D/CCodec  (18566): setup formats input: AMessage(what = 0x00000000) = {
+12-30 21:08:40.084 D/CCodec  (18566):   int32_t max-input-size = 1048576
+12-30 21:08:40.084 D/CCodec  (18566):   int32_t width = 640
+12-30 21:08:40.084 D/CCodec  (18566):   int32_t priority = -1
+12-30 21:08:40.084 D/CCodec  (18566):   string mime = "video/hevc"
+12-30 21:08:40.084 D/CCodec  (18566):   int32_t frame-rate = 0
+12-30 21:08:40.084 D/CCodec  (18566):   int32_t height = 360
+12-30 21:08:40.084 D/CCodec  (18566):   Rect crop(0, 0, -1, -1)
+12-30 21:08:40.084 D/CCodec  (18566): }
+12-30 21:08:40.085 D/CCodec  (18566): setup formats output: AMessage(what = 0x00000000) = {
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t android._color-format = 2130708361
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t android._video-scaling = 1
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t sar-width = 1
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t color-standard = 4
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t color-range = 2
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t color-transfer = 3
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t android._dataspace = 259
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t width = 640
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t rotation-degrees = 0
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t sar-height = 1
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t max-width = 0
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t max-height = 0
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t priority = -1
+12-30 21:08:40.085 D/CCodec  (18566):   string mime = "video/raw"
+12-30 21:08:40.085 D/CCodec  (18566):   Rect crop(0, 0, -1, -1)
+12-30 21:08:40.085 D/CCodec  (18566):   Buffer hdr-static-info = {
+12-30 21:08:40.085 D/CCodec  (18566):     00000000:  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  ................
+12-30 21:08:40.085 D/CCodec  (18566):     00000010:  00 00 00 00 00 00 00 00  00                       .........
+12-30 21:08:40.085 D/CCodec  (18566):   }
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t frame-rate = 0
+12-30 21:08:40.085 D/CCodec  (18566):   Buffer hdr10-plus-info = {
+12-30 21:08:40.085 D/CCodec  (18566):   }
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t height = 360
+12-30 21:08:40.085 D/CCodec  (18566):   int32_t color-format = 2130708361
+12-30 21:08:40.085 D/CCodec  (18566): }
+12-30 21:08:40.085 I/MediaCodec(18566): V received kWhatComponentConfigured message in state CONFIGURING
+12-30 21:08:40.085 D/MediaCodec(18566): configure -
+12-30 21:08:40.085 D/MediaCodec(18566): start +
+12-30 21:08:40.086 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::start===
+12-30 21:08:40.106 I/MediaCodec(18566): V received kWhatStartCompleted message in state STARTING
+12-30 21:08:40.107 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:1/s, QIB num:1
+12-30 21:08:40.108 D/MediaCodec(18566): start -
+12-30 21:08:40.110 V/MiCamTrace(18566): event=hevc step=config cam=cam1 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 21:08:40.111 V/MiCamTrace(18566): event=quality cam=cam1 req=360p actual=640x360 tx=codec reason=hw_configured site=decoder
+12-30 21:08:40.115 V/MiCamTrace(18566): event=miss step=rx_first_idr cam=cam1 bytes=44759 durMs=449
+12-30 21:08:40.226 I/MediaCodec(18566): [0xd82dd900][ROB]V, ROB:1/s, ROB num:1
+12-30 21:08:40.230 V/MiCamTrace(18566): event=hevc step=first_frame cam=cam1 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 21:08:40.231 V/MiCamTrace(18566): event=quality cam=cam1 req=360p actual=360p tx=rx_video reason=first_frame site=decoder
+12-30 21:08:41.124 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:20/s, QIB num:21
+12-30 21:08:41.249 I/MediaCodec(18566): [0xd82dd900][ROB]V, ROB:20/s, ROB num:21
+12-30 21:08:41.804 D/MiCamHotkey(18566): action=PIP_MAIN key=185 scan=400
+12-30 21:08:41.805 V/MiCamTrace(18566): event=hotkey name=key_action action=PIP_MAIN key=185 scan=400
+12-30 21:08:41.805 V/MiCamTrace(18566): event=screen from=Fullscreen to=Fullscreen reason=hotkey_pip durMs=0
+12-30 21:08:41.806 V/MiCamTrace(18566): event=quality cam=cam0 req=360p actual=pending tx=0x102 reason=pip_360p site=hotkey_pip
+12-30 21:08:41.807 V/MiCamTrace(18566): event=cs2 step=connect_start cam=cam0 durMs=0
+12-30 21:08:41.808 D/MediaCodec(18566): stop +
+12-30 21:08:41.809 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::stop===
+12-30 21:08:41.810 V/MiCamTrace(18566): event=quality cam=cam1 req=none actual=stopped tx=0x103 reason=pip_free_decoder site=hotkey_pip
+12-30 21:08:41.812 I/MediaCodec(18566): V received kWhatStopCompleted message in state STOPPING
+12-30 21:08:41.813 D/MediaCodec(18566): stop -
+12-30 21:08:41.814 D/MediaCodec(18566): release +
+12-30 21:08:41.814 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::releaseAsync===
+12-30 21:08:41.814 V/MiCamTrace(18566): event=surface step=null cam=cam1
+12-30 21:08:41.814 D/MediaCodec(18566): release -
+12-30 21:08:41.815 V/MiCamTrace(18566): event=surface step=available cam=cam0
+12-30 21:08:41.828 I/MediaCodec(18566): V received kWhatReleaseCompleted message in state RELEASING
+12-30 21:08:41.830 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:41.831 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:41.831 W/MediaCodec(18566): no metrics handle found
+12-30 21:08:41.876 V/MiCamTrace(18566): event=cs2 step=connect_ok cam=cam0 code=tcp_cached durMs=68
+12-30 21:08:41.977 V/MiCamTrace(18566): event=miss step=auth_ok cam=cam0 durMs=169
+12-30 21:08:41.978 V/MiCamTrace(18566): event=miss step=tx_102_sent cam=cam0 bytes=58 durMs=170
+12-30 21:08:42.194 V/MiCamTrace(18566): event=miss step=rx_first_packet cam=cam0 bytes=51831 durMs=386
+12-30 21:08:42.197 D/MediaCodec(18566): create +c2.mtk.hevc.decoder
+12-30 21:08:42.198 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::init c2.mtk.hevc.decoder===
+12-30 21:08:42.198 I/MediaCodec(18566): [0xd82dd900]mIsVideo:1,mLogVidEnable:1,mLogAudEnable:0,mPrintTimes:10
+12-30 21:08:42.199 D/CCodec  (18566): allocate(c2.mtk.hevc.decoder)
+12-30 21:08:42.200 I/CCodec  (18566): setting up 'default' as default (vendor) store
+12-30 21:08:42.206 I/CCodec  (18566): Created component [c2.mtk.hevc.decoder]
+12-30 21:08:42.220 I/MediaCodec(18566): V received kWhatComponentAllocated message in state INITIALIZING
+12-30 21:08:42.221 D/MediaCodec(18566): create -c2.mtk.hevc.decoder
+12-30 21:08:42.221 D/MediaCodec(18566): configure +
+12-30 21:08:42.222 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::configure===
+12-30 21:08:42.223 I/MediaCodec(18566): AMessage(what = 0x00000000) = {
+12-30 21:08:42.223 I/MediaCodec(18566):   string mime = "video/hevc"
+12-30 21:08:42.223 I/MediaCodec(18566):   int32_t width = 640
+12-30 21:08:42.223 I/MediaCodec(18566):   int32_t max-input-size = 262144
+12-30 21:08:42.223 I/MediaCodec(18566):   int32_t height = 360
+12-30 21:08:42.223 I/MediaCodec(18566):   Buffer *csd-0 = 0xc7424590
+12-30 21:08:42.223 I/MediaCodec(18566): }
+12-30 21:08:42.223 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:42.223 I/MediaCodec(18566): [c2.mtk.hevc.decoder] setting surface generation to 19011625
+12-30 21:08:42.223 D/CCodec  (18566): [c2.mtk.hevc.decoder] buffers are bound to CCodec for this session
+12-30 21:08:42.226 D/CCodec  (18566): client requested max input size 262144, which is smaller than what component recommended (1048576); overriding with component recommendation.
+12-30 21:08:42.226 W/CCodec  (18566): This behavior is subject to change. It is recommended that app developers double check whether the requested max input size is in reasonable range.
+12-30 21:08:42.226 D/CCodec  (18566): encoding statistics level = 0
+12-30 21:08:42.226 D/CCodec  (18566): setup formats input: AMessage(what = 0x00000000) = {
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t max-input-size = 1048576
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t width = 640
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t priority = -1
+12-30 21:08:42.226 D/CCodec  (18566):   string mime = "video/hevc"
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t frame-rate = 0
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t height = 360
+12-30 21:08:42.226 D/CCodec  (18566):   Rect crop(0, 0, -1, -1)
+12-30 21:08:42.226 D/CCodec  (18566): }
+12-30 21:08:42.226 D/CCodec  (18566): setup formats output: AMessage(what = 0x00000000) = {
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t android._color-format = 2130708361
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t android._video-scaling = 1
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t sar-width = 1
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t color-standard = 4
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t color-range = 2
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t color-transfer = 3
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t android._dataspace = 259
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t width = 640
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t rotation-degrees = 0
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t sar-height = 1
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t max-width = 0
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t max-height = 0
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t priority = -1
+12-30 21:08:42.226 D/CCodec  (18566):   string mime = "video/raw"
+12-30 21:08:42.226 D/CCodec  (18566):   Rect crop(0, 0, -1, -1)
+12-30 21:08:42.226 D/CCodec  (18566):   Buffer hdr-static-info = {
+12-30 21:08:42.226 D/CCodec  (18566):     00000000:  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  ................
+12-30 21:08:42.226 D/CCodec  (18566):     00000010:  00 00 00 00 00 00 00 00  00                       .........
+12-30 21:08:42.226 D/CCodec  (18566):   }
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t frame-rate = 0
+12-30 21:08:42.226 D/CCodec  (18566):   Buffer hdr10-plus-info = {
+12-30 21:08:42.226 D/CCodec  (18566):   }
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t height = 360
+12-30 21:08:42.226 D/CCodec  (18566):   int32_t color-format = 2130708361
+12-30 21:08:42.226 D/CCodec  (18566): }
+12-30 21:08:42.226 I/MediaCodec(18566): V received kWhatComponentConfigured message in state CONFIGURING
+12-30 21:08:42.226 D/MediaCodec(18566): configure -
+12-30 21:08:42.226 D/MediaCodec(18566): start +
+12-30 21:08:42.227 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::start===
+12-30 21:08:42.242 I/MediaCodec(18566): V received kWhatStartCompleted message in state STARTING
+12-30 21:08:42.243 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:1/s, QIB num:1
+12-30 21:08:42.244 D/MediaCodec(18566): start -
+12-30 21:08:42.246 V/MiCamTrace(18566): event=hevc step=config cam=cam0 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 21:08:42.247 V/MiCamTrace(18566): event=quality cam=cam0 req=360p actual=640x360 tx=codec reason=hw_configured site=decoder
+12-30 21:08:42.251 V/MiCamTrace(18566): event=miss step=rx_first_idr cam=cam0 bytes=51831 durMs=443
+12-30 21:08:42.350 I/MediaCodec(18566): [0xd82dd900][ROB]V, ROB:1/s, ROB num:1
+12-30 21:08:42.354 V/MiCamTrace(18566): event=hevc step=first_frame cam=cam0 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 21:08:42.355 V/MiCamTrace(18566): event=quality cam=cam0 req=360p actual=360p tx=rx_video reason=first_frame site=decoder
+12-30 21:08:43.254 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:17/s, QIB num:18
+12-30 21:08:43.395 I/MediaCodec(18566): [0xd82dd900][ROB]V, ROB:17/s, ROB num:18
+12-30 21:08:44.319 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:15/s, QIB num:33
+12-30 21:08:44.463 I/MediaCodec(18566): [0xd82dd900][ROB]V, ROB:15/s, ROB num:33
+12-30 21:08:45.377 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:15/s, QIB num:48
+12-30 21:08:45.521 I/MediaCodec(18566): [0xd82dd900][ROB]V, ROB:15/s, ROB num:48
+12-30 21:08:46.423 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:14/s, QIB num:62
+12-30 21:08:46.575 I/MediaCodec(18566): [0xd82dd900][ROB]V, ROB:15/s, ROB num:63
+12-30 21:08:47.009 V/MiCamTrace(18566): event=perf cam=cam0 res=360p codec=c2.mtk.hevc.decoder(HW) fps=13.7 drop=4 idrDrop=51 avgMs=2.3 maxMs=6.2 qDepth=1 heapMb=5.9 nativeMb=10.2
+12-30 21:08:47.470 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:16/s, QIB num:78
+12-30 21:08:47.624 I/MediaCodec(18566): [0xd82dd900][ROB]V, ROB:15/s, ROB num:78
+12-30 21:08:47.989 V/MiCamTrace(18566): event=cs2 step=connect_err cam=cam0 durMs=6181 err=peer_close
+12-30 21:08:47.991 V/MiCamTrace(18566): event=quality cam=cam0 req=360p actual=backoff_1500ms tx=wait reason=disconnected site=backoff
+12-30 21:08:48.001 V/MiCamTrace(18566): event=cs2 step=connect_err cam=cam0 durMs=6192 err=tcp_closed
+12-30 21:08:48.006 V/MiCamTrace(18566): event=quality cam=cam0 req=360p actual=backoff_3000ms tx=wait reason=disconnected site=backoff
+12-30 21:08:51.008 V/MiCamTrace(18566): event=cs2 step=connect_start cam=cam0 durMs=0
+12-30 21:08:51.033 V/MiCamTrace(18566): event=cs2 step=connect_ok cam=cam0 code=tcp_cached durMs=26
+12-30 21:08:51.142 V/MiCamTrace(18566): event=miss step=auth_ok cam=cam0 durMs=134
+12-30 21:08:51.142 D/MediaCodec(18566): stop +
+12-30 21:08:51.143 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::stop===
+12-30 21:08:51.144 V/MiCamTrace(18566): event=miss step=tx_102_sent cam=cam0 bytes=58 durMs=136
+12-30 21:08:51.146 I/MediaCodec(18566): V received kWhatStopCompleted message in state STOPPING
+12-30 21:08:51.147 D/MediaCodec(18566): stop -
+12-30 21:08:51.147 D/MediaCodec(18566): release +
+12-30 21:08:51.147 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::releaseAsync===
+12-30 21:08:51.148 D/MediaCodec(18566): release -
+12-30 21:08:51.160 I/MediaCodec(18566): V received kWhatReleaseCompleted message in state RELEASING
+12-30 21:08:51.161 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:51.162 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:51.162 W/MediaCodec(18566): no metrics handle found
+12-30 21:08:51.221 V/MiCamTrace(18566): event=miss step=rx_first_packet cam=cam0 bytes=51940 durMs=213
+12-30 21:08:51.224 D/MediaCodec(18566): create +c2.mtk.hevc.decoder
+12-30 21:08:51.225 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::init c2.mtk.hevc.decoder===
+12-30 21:08:51.225 I/MediaCodec(18566): [0xd82dd900]mIsVideo:1,mLogVidEnable:1,mLogAudEnable:0,mPrintTimes:10
+12-30 21:08:51.226 D/CCodec  (18566): allocate(c2.mtk.hevc.decoder)
+12-30 21:08:51.228 I/CCodec  (18566): setting up 'default' as default (vendor) store
+12-30 21:08:51.234 I/CCodec  (18566): Created component [c2.mtk.hevc.decoder]
+12-30 21:08:51.251 I/MediaCodec(18566): V received kWhatComponentAllocated message in state INITIALIZING
+12-30 21:08:51.252 D/MediaCodec(18566): create -c2.mtk.hevc.decoder
+12-30 21:08:51.252 D/MediaCodec(18566): configure +
+12-30 21:08:51.253 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::configure===
+12-30 21:08:51.253 I/MediaCodec(18566): AMessage(what = 0x00000000) = {
+12-30 21:08:51.253 I/MediaCodec(18566):   string mime = "video/hevc"
+12-30 21:08:51.253 I/MediaCodec(18566):   int32_t width = 640
+12-30 21:08:51.253 I/MediaCodec(18566):   int32_t max-input-size = 262144
+12-30 21:08:51.253 I/MediaCodec(18566):   int32_t height = 360
+12-30 21:08:51.253 I/MediaCodec(18566):   Buffer *csd-0 = 0xc7402950
+12-30 21:08:51.253 I/MediaCodec(18566): }
+12-30 21:08:51.253 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:51.254 I/MediaCodec(18566): [c2.mtk.hevc.decoder] setting surface generation to 19011626
+12-30 21:08:51.254 D/CCodec  (18566): [c2.mtk.hevc.decoder] buffers are bound to CCodec for this session
+12-30 21:08:51.256 D/CCodec  (18566): client requested max input size 262144, which is smaller than what component recommended (1048576); overriding with component recommendation.
+12-30 21:08:51.256 W/CCodec  (18566): This behavior is subject to change. It is recommended that app developers double check whether the requested max input size is in reasonable range.
+12-30 21:08:51.256 D/CCodec  (18566): encoding statistics level = 0
+12-30 21:08:51.256 D/CCodec  (18566): setup formats input: AMessage(what = 0x00000000) = {
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t max-input-size = 1048576
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t width = 640
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t priority = -1
+12-30 21:08:51.256 D/CCodec  (18566):   string mime = "video/hevc"
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t frame-rate = 0
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t height = 360
+12-30 21:08:51.256 D/CCodec  (18566):   Rect crop(0, 0, -1, -1)
+12-30 21:08:51.256 D/CCodec  (18566): }
+12-30 21:08:51.256 D/CCodec  (18566): setup formats output: AMessage(what = 0x00000000) = {
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t android._color-format = 2130708361
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t android._video-scaling = 1
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t sar-width = 1
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t color-standard = 4
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t color-range = 2
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t color-transfer = 3
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t android._dataspace = 259
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t width = 640
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t rotation-degrees = 0
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t sar-height = 1
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t max-width = 0
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t max-height = 0
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t priority = -1
+12-30 21:08:51.256 D/CCodec  (18566):   string mime = "video/raw"
+12-30 21:08:51.256 D/CCodec  (18566):   Rect crop(0, 0, -1, -1)
+12-30 21:08:51.256 D/CCodec  (18566):   Buffer hdr-static-info = {
+12-30 21:08:51.256 D/CCodec  (18566):     00000000:  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  ................
+12-30 21:08:51.256 D/CCodec  (18566):     00000010:  00 00 00 00 00 00 00 00  00                       .........
+12-30 21:08:51.256 D/CCodec  (18566):   }
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t frame-rate = 0
+12-30 21:08:51.256 D/CCodec  (18566):   Buffer hdr10-plus-info = {
+12-30 21:08:51.256 D/CCodec  (18566):   }
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t height = 360
+12-30 21:08:51.256 D/CCodec  (18566):   int32_t color-format = 2130708361
+12-30 21:08:51.256 D/CCodec  (18566): }
+12-30 21:08:51.257 I/MediaCodec(18566): V received kWhatComponentConfigured message in state CONFIGURING
+12-30 21:08:51.257 D/MediaCodec(18566): configure -
+12-30 21:08:51.257 D/MediaCodec(18566): start +
+12-30 21:08:51.258 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::start===
+12-30 21:08:51.274 I/MediaCodec(18566): V received kWhatStartCompleted message in state STARTING
+12-30 21:08:51.275 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:1/s, QIB num:1
+12-30 21:08:51.276 D/MediaCodec(18566): start -
+12-30 21:08:51.278 V/MiCamTrace(18566): event=hevc step=config cam=cam0 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 21:08:51.279 V/MiCamTrace(18566): event=quality cam=cam0 req=360p actual=640x360 tx=codec reason=hw_configured site=decoder
+12-30 21:08:51.283 V/MiCamTrace(18566): event=miss step=rx_first_idr cam=cam0 bytes=51940 durMs=274
+12-30 21:08:54.837 I/MediaCodec(18566): [0xd82dd900][QIB]V, QIB:9/s, QIB num:10
+12-30 21:08:54.840 D/MediaCodec(18566): stop +
+12-30 21:08:54.841 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::stop===
+12-30 21:08:54.843 I/MediaCodec(18566): V received kWhatStopCompleted message in state STOPPING
+12-30 21:08:54.845 D/MediaCodec(18566): stop -
+12-30 21:08:54.845 D/MediaCodec(18566): release +
+12-30 21:08:54.845 I/MediaCodec(18566): [0xd82dd900]===V MediaCodec::releaseAsync===
+12-30 21:08:54.846 D/MediaCodec(18566): release -
+12-30 21:08:54.859 I/MediaCodec(18566): V received kWhatReleaseCompleted message in state RELEASING
+12-30 21:08:54.860 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:54.862 D/MediaCodec(18566): flushMediametrics
+12-30 21:08:54.862 W/MediaCodec(18566): no metrics handle found
+12-30 21:08:56.207 V/MiCamTrace(18566): event=perf cam=cam0 res=360p codec=none(HW) fps=0.0 drop=3 idrDrop=69 avgMs=3.2 maxMs=10.2 qDepth=1 heapMb=3.6 nativeMb=9.8
+12-30 21:08:56.440 D/MiCamHotkey(18566): action=STOP_ALL key=183 scan=398
+12-30 21:08:56.441 V/MiCamTrace(18566): event=hotkey name=key_action action=STOP_ALL key=183 scan=398
+12-30 21:08:56.444 D/MiCamHotkey(18566): STOP_ALL: hadActivity=true inPip=true tasksFound=0
+12-30 21:08:56.444 V/MiCamTrace(18566): event=hotkey name=stop_all STOP_ALL: hadActivity=true inPip=true tasksFound=0
+12-30 21:08:56.447 V/MiCamTrace(18566): event=surface step=destroyed cam=cam0
+12-30 21:08:56.452 V/MiCamTrace(18566): event=surface step=null cam=cam0
+12-30 21:08:56.467 V/MiCamTrace(18566): event=quality cam=cam0 req=none actual=stopped tx=0x103 reason=stop_all site=onCleared
+12-30 21:08:56.470 V/MiCamTrace(18566): event=lifecycle name=onDestroy cfg=false
