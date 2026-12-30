@@ -79,6 +79,46 @@ internal class SurfaceTracker<S : Any> {
     }
 }
 
+/**
+ * Pure-Kotlin transition planner for global remote hotkeys (unit-testable on JVM).
+ */
+internal object HotkeyTransitionPlanner {
+    sealed interface Step {
+        data object DismissOverlay : Step
+        data class StopCamera(val cameraId: String) : Step
+        data class StartPip360p(val cameraId: String) : Step
+        data object StartSpotlight360p : Step
+    }
+
+    fun planOpenSpotlight(overlayActive: Boolean): List<Step> = buildList {
+        if (overlayActive) add(Step.DismissOverlay)
+        add(Step.StartSpotlight360p)
+    }
+
+    fun planPipSwitch(
+        targetCameraId: String,
+        allCameraIds: List<String>,
+        overlayActive: Boolean,
+        activeOverlayCameraId: String?,
+        inNativePip: Boolean,
+        activeScreenCameraId: String?,
+    ): List<Step> {
+        val alreadySameInOverlay = overlayActive && activeOverlayCameraId == targetCameraId
+        val alreadySameInNativePip = inNativePip && activeScreenCameraId == targetCameraId
+        if (alreadySameInOverlay || alreadySameInNativePip) {
+            return emptyList()
+        }
+        return buildList {
+            for (id in allCameraIds) {
+                if (id != targetCameraId) {
+                    add(Step.StopCamera(id))
+                }
+            }
+            add(Step.StartPip360p(targetCameraId))
+        }
+    }
+}
+
 sealed interface TvScreen {
     data object Welcome : TvScreen
     data object QrLogin : TvScreen
@@ -168,6 +208,8 @@ class MiCameraViewModel(
     private var autoUpdateCheckedThisSession = false
     private var pendingPipCameraId: String? = null
     private var pendingEnterPipOnResume = false
+    private var pendingColdStartHotkey: HotkeyAction? = null
+    private var lastHotkeyStartSignature: String? = null
     @Volatile
     var isSwitchingPipCamera: Boolean = false
         private set
@@ -231,6 +273,8 @@ class MiCameraViewModel(
                 stoppedByHotkey = true
                 pendingEnterPipOnResume = false
                 pendingPipCameraId = null
+                pendingColdStartHotkey = null
+                lastHotkeyStartSignature = null
                 isSwitchingPipCamera = false
                 overlayPipController?.dismiss()
                 cancelQrFlow()
@@ -239,13 +283,22 @@ class MiCameraViewModel(
             }
 
             HotkeyAction.OPEN_SPOTLIGHT -> {
-                val from = screenLabel(_uiState.value.screen)
+                val overlayActive = overlayPipController?.isShowing == true
+                val from = if (overlayActive) "OverlayPiP" else screenLabel(_uiState.value.screen)
                 stoppedByHotkey = false
                 pendingEnterPipOnResume = false
                 pendingPipCameraId = null
                 isSwitchingPipCamera = false
-                overlayPipController?.dismiss()
+                HotkeyTransitionPlanner.planOpenSpotlight(overlayActive = overlayActive).forEach { step ->
+                    when (step) {
+                        HotkeyTransitionPlanner.Step.DismissOverlay -> overlayPipController?.dismiss()
+                        HotkeyTransitionPlanner.Step.StartSpotlight360p -> Unit
+                        else -> Unit
+                    }
+                }
                 if (session == null) {
+                    pendingColdStartHotkey = null
+                    lastHotkeyStartSignature = null
                     _uiState.update { it.copy(screen = TvScreen.Welcome, suppressControlsForDirectPip = false, isInPipMode = false) }
                     MicamTrace.logScreen(from, "Welcome", "hotkey_blue_unauthed")
                     return false
@@ -260,37 +313,48 @@ class MiCameraViewModel(
                     )
                 }
                 MicamTrace.logScreen(from, "Spotlight", "hotkey_blue")
-                if (vaultState.cameras.isEmpty()) {
+                val needsRefresh = vaultState.cameras.isEmpty() ||
+                    vaultState.cameras.any { it.ticket == null || it.ticket.needsRefresh() }
+                lastHotkeyStartSignature = "SPOTLIGHT"
+                if (needsRefresh) {
+                    pendingColdStartHotkey = HotkeyAction.OPEN_SPOTLIGHT
                     refreshCameras(session, manual = false)
                 } else {
+                    pendingColdStartHotkey = null
                     startSpotlightStreams(site = "hotkey_blue")
                 }
                 return false
             }
 
             HotkeyAction.PIP_GROUND -> {
-                return handleDirectPipHotkey(PipCameraTarget.GROUND, currentlyInPip)
+                return handleDirectPipHotkey(HotkeyAction.PIP_GROUND, PipCameraTarget.GROUND, currentlyInPip)
             }
 
             HotkeyAction.PIP_MAIN -> {
-                return handleDirectPipHotkey(PipCameraTarget.MAIN, currentlyInPip)
+                return handleDirectPipHotkey(HotkeyAction.PIP_MAIN, PipCameraTarget.MAIN, currentlyInPip)
             }
         }
     }
 
-    private fun handleDirectPipHotkey(target: PipCameraTarget, currentlyInPip: Boolean): Boolean {
+    private fun handleDirectPipHotkey(
+        action: HotkeyAction,
+        target: PipCameraTarget,
+        currentlyInPip: Boolean,
+    ): Boolean {
         stoppedByHotkey = false
         val session = vaultState.session
         if (session == null) {
             pendingEnterPipOnResume = false
+            pendingColdStartHotkey = null
             _uiState.update { it.copy(screen = TvScreen.Welcome, suppressControlsForDirectPip = false) }
             return false
         }
         val cams = vaultState.cameras
         if (cams.isEmpty()) {
             pendingEnterPipOnResume = false
+            pendingColdStartHotkey = action
             _uiState.update { it.copy(screen = TvScreen.Spotlight, suppressControlsForDirectPip = false) }
-            refreshCameras(session)
+            refreshCameras(session, manual = false)
             return false
         }
         val idx = HotkeyActionMapper.resolveCameraTargetIndex(cams.map { it.name }, target) ?: return false
@@ -299,21 +363,48 @@ class MiCameraViewModel(
         val overlayActive = overlayPipController?.isShowing == true
         val inPipNow = currentlyInPip || overlayActive
         ensureSessionsCreated(cams)
-        val sameCamAlreadyPip = inPipNow &&
-            ((_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId == targetCam.did ||
-                overlayPipController?.currentCameraId == targetCam.did)
-        if (sameCamAlreadyPip) {
-            sessions[targetCam.did]?.startPip360pOnly(site = "hotkey_pip")
+
+        val steps = HotkeyTransitionPlanner.planPipSwitch(
+            targetCameraId = targetCam.did,
+            allCameraIds = sessions.keys.toList(),
+            overlayActive = overlayActive,
+            activeOverlayCameraId = overlayPipController?.currentCameraId,
+            inNativePip = currentlyInPip,
+            activeScreenCameraId = (_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId,
+        )
+        if (steps.isEmpty()) {
+            // Strict no-op when the same camera is already active in OverlayPiP/PiP.
+            pendingColdStartHotkey = null
             return false
         }
 
+        if (targetCam.ticket == null || targetCam.ticket.needsRefresh()) {
+            pendingColdStartHotkey = action
+            pendingPipCameraId = targetCam.did
+            pendingEnterPipOnResume = !inPipNow
+            lastHotkeyStartSignature = "PIP:${targetCam.did}"
+            _uiState.update {
+                it.copy(
+                    screen = TvScreen.Fullscreen(targetCam.did),
+                    utilityMenuOpen = false,
+                    suppressControlsForDirectPip = true,
+                    isInPipMode = inPipNow,
+                )
+            }
+            refreshCameras(session, forceTicketRefreshForDid = targetCam.did, manual = false)
+            return false
+        }
+
+        pendingColdStartHotkey = null
         if (inPipNow) {
             isSwitchingPipCamera = true
         }
         pendingPipCameraId = targetCam.did
         pendingEnterPipOnResume = !inPipNow
+        lastHotkeyStartSignature = "PIP:${targetCam.did}"
 
-        val from = screenLabel(_uiState.value.screen)
+        val from = if (overlayActive) "OverlayPiP" else screenLabel(_uiState.value.screen)
+        val to = if (overlayActive || pendingEnterPipOnResume) "OverlayPiP" else "Fullscreen"
         _uiState.update {
             it.copy(
                 screen = TvScreen.Fullscreen(targetCam.did),
@@ -323,15 +414,23 @@ class MiCameraViewModel(
             )
         }
 
-        // Stop the other camera (TX 0x103) and mute/release audio (TX 0x105);
-        // dial ONLY the target camera straight at 360p (videoquality=1, enableaudio=0).
-        MicamTrace.logScreen(from, "Fullscreen", "hotkey_pip")
-        sessions.forEach { (id, camSession) ->
-            if (id != targetCam.did) {
-                camSession.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder", site = "hotkey_pip")
+        // Stop outgoing camera(s) strictly BEFORE starting incoming target camera at 360p.
+        MicamTrace.logScreen(from, to, "hotkey_pip")
+        steps.forEach { step ->
+            when (step) {
+                is HotkeyTransitionPlanner.Step.StopCamera -> {
+                    sessions[step.cameraId]?.stopStreaming(
+                        sendStopCommand = true,
+                        reason = "pip_free_decoder",
+                        site = "hotkey_pip",
+                    )
+                }
+                is HotkeyTransitionPlanner.Step.StartPip360p -> {
+                    sessions[step.cameraId]?.startPip360pOnly(site = "hotkey_pip")
+                }
+                else -> Unit
             }
         }
-        sessions[targetCam.did]?.startPip360pOnly(site = "hotkey_pip")
 
         if (overlayActive) {
             tryEnterOverlayPip(targetCam.did)
@@ -421,6 +520,11 @@ class MiCameraViewModel(
         ensureSessionsCreated(vaultState.cameras)
         val directPipId = pendingPipCameraId
         if (directPipId != null && _uiState.value.suppressControlsForDirectPip) {
+            val sig = "PIP:$directPipId"
+            if (lastHotkeyStartSignature == sig) {
+                // Already started by consumeHotkeyExtra() during this cold start.
+                return
+            }
             // Cold-start / direct-PiP launch: keep ONLY the target camera at 360p muted.
             sessions.forEach { (id, camSession) ->
                 if (id != directPipId) {
@@ -432,7 +536,11 @@ class MiCameraViewModel(
         }
 
         when (val screen = _uiState.value.screen) {
-            TvScreen.Spotlight -> startSpotlightStreams(site = "onStart")
+            TvScreen.Spotlight -> {
+                if (lastHotkeyStartSignature != "SPOTLIGHT") {
+                    startSpotlightStreams(site = "onStart")
+                }
+            }
             is TvScreen.Fullscreen -> {
                 NavigationAndQualityPolicy.planEnterFullscreen(screen.cameraId, sessions.keys.toList())
                     .forEach { executeCameraAction(it, site = "onStart") }
@@ -452,6 +560,7 @@ class MiCameraViewModel(
 
     fun onAppStopped(isInPip: Boolean, isChangingConfigurations: Boolean) {
         if (isInPip || isChangingConfigurations || isSwitchingPipCamera) return
+        lastHotkeyStartSignature = null
         // Cancel any active QR long-polling when backgrounded so zero network polling continues.
         if (_uiState.value.screen == TvScreen.QrLogin) {
             cancelQrFlow()
@@ -916,7 +1025,45 @@ class MiCameraViewModel(
                         cameraLoadError = null,
                     )
                 }
-                if (changedAny || manual) {
+                val pendingColdAction = pendingColdStartHotkey
+                if (pendingColdAction != null && merged.isNotEmpty() && !stoppedByHotkey) {
+                    pendingColdStartHotkey = null
+                    when (pendingColdAction) {
+                        HotkeyAction.OPEN_SPOTLIGHT -> {
+                            startSpotlightStreams(site = "cold_start_replay")
+                        }
+                        HotkeyAction.PIP_GROUND,
+                        HotkeyAction.PIP_MAIN,
+                        -> {
+                            val target = if (pendingColdAction == HotkeyAction.PIP_GROUND) {
+                                PipCameraTarget.GROUND
+                            } else {
+                                PipCameraTarget.MAIN
+                            }
+                            val idx = HotkeyActionMapper.resolveCameraTargetIndex(merged.map { it.name }, target)
+                            val cam = idx?.let { merged.getOrNull(it) }
+                            if (cam != null && cam.ticket != null) {
+                                pendingPipCameraId = cam.did
+                                pendingEnterPipOnResume = !HotkeyController.isActivityInPip
+                                val overlayActive = overlayPipController?.isShowing == true
+                                if (overlayActive) {
+                                    tryEnterOverlayPip(cam.did)
+                                } else {
+                                    sessions.forEach { (id, s) ->
+                                        if (id != cam.did) {
+                                            s.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder", site = "cold_start_replay")
+                                        }
+                                    }
+                                    sessions[cam.did]?.startPip360pOnly(site = "cold_start_replay")
+                                    if (!HotkeyController.isActivityInPip) {
+                                        _effects.tryEmit(MainEffect.EnterPictureInPicture)
+                                    }
+                                }
+                            }
+                        }
+                        HotkeyAction.STOP_ALL -> Unit
+                    }
+                } else if (changedAny || manual) {
                     val overlayActive = overlayPipController?.isShowing == true
                     val pipTargetId = pendingPipCameraId
                     if (overlayActive) {

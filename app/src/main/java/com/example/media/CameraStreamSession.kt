@@ -532,10 +532,15 @@ class CameraStreamSession(
                     fallbackPort = ticket.port,
                     onTraceStep = { step, detail ->
                         val dur = (System.currentTimeMillis() - connectStartedAtMs.get()).coerceAtLeast(0L)
-                        if (step == "connect_ok") {
-                            MicamTrace.logCs2(camLabel, "connect_ok", code = detail, durMs = dur)
-                        } else {
-                            MicamTrace.logCs2(camLabel, "connect_err", durMs = dur, err = detail)
+                        when (step) {
+                            "connect_ok" -> MicamTrace.logCs2(camLabel, "connect_ok", code = detail, durMs = dur)
+                            "peer_close" -> {
+                                val parts = detail.split(":", limit = 2)
+                                val code = parts.getOrNull(0).orEmpty()
+                                val sent = parts.getOrNull(1)?.toLongOrNull()
+                                MicamTrace.logCs2(camLabel, "peer_close", code = code, durMs = dur, pingsSent = sent)
+                            }
+                            else -> MicamTrace.logCs2(camLabel, "connect_err", durMs = dur, err = detail)
                         }
                     },
                 )

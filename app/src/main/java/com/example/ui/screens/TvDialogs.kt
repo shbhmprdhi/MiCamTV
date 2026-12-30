@@ -119,6 +119,12 @@ fun UtilityMenuDialog(
                     testTag = "menu_sign_out",
                     isDestructive = true,
                 )
+                Text(
+                    text = stringResource(R.string.accessibility_force_stop_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CinemaTextMuted,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
         }
     }
@@ -311,6 +317,11 @@ fun AccessibilitySetupDialog(
                     text = stringResource(R.string.accessibility_legend),
                     style = MaterialTheme.typography.bodySmall,
                     color = CinemaTextMuted,
+                )
+                Text(
+                    text = stringResource(R.string.accessibility_force_stop_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ReconnectingAmber,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(

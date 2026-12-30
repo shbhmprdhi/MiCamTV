@@ -48,4 +48,5 @@
     <string name="accessibility_legend">Blue: Spotlight  •  Green: Ground PiP  •  Yellow: Main PiP  •  Red: Stop &amp; Close</string>
     <string name="accessibility_open_settings">Open Settings</string>
     <string name="accessibility_later">Later</string>
+    <string name="accessibility_force_stop_hint">Use the Red button to close — Force Stop disables remote hotkeys.</string>
 </resources>

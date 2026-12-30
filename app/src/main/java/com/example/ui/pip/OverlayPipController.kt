@@ -1,11 +1,13 @@
 package com.example.ui.pip
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -255,4 +257,20 @@ class OverlayPipController(context: Context) {
             value.toFloat(),
             appContext.resources.displayMetrics,
         ).toInt()
+
+    companion object {
+        fun buildOverlayPermissionIntent(context: Context): Intent {
+            val uri = Uri.parse("package:${context.packageName}")
+            val overlayIntent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return if (overlayIntent.resolveActivity(context.packageManager) != null) {
+                overlayIntent
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+        }
+    }
 }

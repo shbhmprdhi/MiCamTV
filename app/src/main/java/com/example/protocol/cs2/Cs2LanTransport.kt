@@ -29,6 +29,24 @@ data class LanInterfaceInfo(
 )
 
 /**
+ * Pure-Kotlin per-generation single-fire disconnect guard backed by AtomicBoolean.
+ */
+internal class GenerationDisconnectGuard {
+    private val fired = AtomicBoolean(false)
+
+    @Volatile
+    private var activeGen: Long = 0L
+
+    fun begin(gen: Long) {
+        activeGen = gen
+        fired.set(false)
+    }
+
+    fun tryAcquireFire(gen: Long): Boolean =
+        gen == activeGen && fired.compareAndSet(false, true)
+}
+
+/**
  * Local-LAN CS2 transport for Android TV (wlan0 / eth0, never SoftAP-only or bindProcessToNetwork).
  *
  * Implements the verified 2-stage CS2 dial:
@@ -64,7 +82,9 @@ class Cs2LanTransport(
     )
 
     private val sessionGenCounter = AtomicLong(0L)
-    private val disconnectedGen = AtomicLong(-1L)
+    private val disconnectGuard = GenerationDisconnectGuard()
+    private val lastAliveSentMs = AtomicLong(0L)
+    private val pingsSent = AtomicLong(0L)
     private val txCmdSeq = AtomicInteger(0)
     private val cmdChannel = Cs2StreamChannel(maxQueuedFrames = 64, dropOldestOnFull = false)
     private val mediaChannel = Cs2StreamChannel(maxQueuedFrames = 96, dropOldestOnFull = true)
@@ -74,6 +94,9 @@ class Cs2LanTransport(
     @Volatile
     var currentGeneration: Long = 0L
         private set
+
+    @Volatile
+    private var keepaliveThread: Thread? = null
 
     @Volatile
     private var tcpSocket: Socket? = null
@@ -108,8 +131,11 @@ class Cs2LanTransport(
                 cmdChannel.reset()
                 mediaChannel.reset()
                 txCmdSeq.set(0)
+                lastAliveSentMs.set(0L)
+                pingsSent.set(0L)
                 val gen = sessionGenCounter.incrementAndGet()
                 currentGeneration = gen
+                disconnectGuard.begin(gen)
 
                 val interfaces = enumerateLanInterfaces()
                 Log.d(TAG, "LAN interfaces detected: ${interfaces.size}")
@@ -133,6 +159,8 @@ class Cs2LanTransport(
                         runCatching { sock.close() }
                         if (openTcpSocket(hit.peerAddr, hit.peerPort, gen)) {
                             onTraceStep?.invoke("connect_ok", "tcp_${hit.sourceLabel}")
+                            sendKeepalivePing(gen)
+                            startKeepaliveTicker(gen)
                             startTcpReader(gen, onDisconnected)
                             return@withContext true
                         }
@@ -149,6 +177,8 @@ class Cs2LanTransport(
                             runCatching { hit.sock.close() }
                             if (openTcpSocket(hit.peerAddr, hit.peerPort, gen)) {
                                 onTraceStep?.invoke("connect_ok", "tcp_${hit.sourceLabel}")
+                                sendKeepalivePing(gen)
+                                startKeepaliveTicker(gen)
                                 startTcpReader(gen, onDisconnected)
                                 return@withContext true
                             }
@@ -243,7 +273,45 @@ class Cs2LanTransport(
     fun sendAlive() {
         val gen = currentGeneration
         if (closed || gen == 0L) return
-        sendRawFrame(Cs2Framing.buildAlivePacket(), gen)
+        sendKeepalivePing(gen)
+    }
+
+    private fun sendKeepalivePing(gen: Long) {
+        if (closed || gen != currentGeneration) return
+        lastAliveSentMs.set(System.currentTimeMillis())
+        if (sendRawFrame(Cs2Framing.buildAlivePacket(), gen)) {
+            pingsSent.incrementAndGet()
+        }
+    }
+
+    private fun maybeSendKeepalive(gen: Long) {
+        if (closed || gen != currentGeneration) return
+        val now = System.currentTimeMillis()
+        val prev = lastAliveSentMs.get()
+        if (now - prev >= KEEPALIVE_INTERVAL_MS && lastAliveSentMs.compareAndSet(prev, now)) {
+            if (sendRawFrame(Cs2Framing.buildAlivePacket(), gen)) {
+                pingsSent.incrementAndGet()
+            }
+        }
+    }
+
+    private fun startKeepaliveTicker(gen: Long) {
+        keepaliveThread?.interrupt()
+        val ticker = Thread({
+            try {
+                while (!closed && gen == currentGeneration) {
+                    Thread.sleep(KEEPALIVE_INTERVAL_MS)
+                    if (closed || gen != currentGeneration) break
+                    maybeSendKeepalive(gen)
+                }
+            } catch (_: InterruptedException) {
+                // Clean stop from closeInternal()
+            }
+        }, "cs2-ping-$gen").apply {
+            isDaemon = true
+            start()
+        }
+        keepaliveThread = ticker
     }
 
     private fun sendRawFrame(cs2Frame: ByteArray, gen: Long): Boolean {
@@ -464,6 +532,7 @@ class Cs2LanTransport(
                     if (!readFullyWithKeepalive(input, body, frameLen, gen)) break
                     if (closed || gen != currentGeneration) break
                     dispatchRawCs2(body, gen, isUdp = false, onDisconnected = onDisconnected)
+                    maybeSendKeepalive(gen)
                 }
             } catch (_: CancellationException) {
                 // Clean exit
@@ -500,8 +569,9 @@ class Cs2LanTransport(
                         if (closed || gen != currentGeneration) break
                         val body = pkt.data.copyOfRange(pkt.offset, pkt.offset + pkt.length)
                         dispatchRawCs2(body, gen, isUdp = true, onDisconnected = onDisconnected)
+                        maybeSendKeepalive(gen)
                     } catch (_: SocketTimeoutException) {
-                        sendAlive()
+                        sendKeepalivePing(gen)
                     }
                 }
             } catch (_: CancellationException) {
@@ -537,11 +607,15 @@ class Cs2LanTransport(
         val msgType = raw[1]
         if (msgType == Cs2Framing.MSG_CLOSE || msgType == Cs2Framing.MSG_CLOSE_ALT) {
             if (gen == currentGeneration) {
+                val closeHex = (msgType.toInt() and 0xFF).toString(16)
+                val sent = pingsSent.get()
+                onTraceStep?.invoke("peer_close", "0x$closeHex:$sent")
                 closed = true
+                keepaliveThread?.interrupt()
                 cmdChannel.close()
                 mediaChannel.close()
                 wakeAllAckWaiters()
-                notifyDisconnectedOnce(gen, "peer_close", onDisconnected)
+                notifyDisconnectedOnce(gen, "peer_close_0x$closeHex", onDisconnected)
             }
             return
         }
@@ -549,6 +623,7 @@ class Cs2LanTransport(
 
         when (msgType) {
             Cs2Framing.MSG_ALIVE -> sendRawFrame(Cs2Framing.buildAliveAckPacket(), gen)
+            Cs2Framing.MSG_ALIVE_ACK -> Unit // Keepalive ACK; never treat as close.
             Cs2Framing.MSG_DRW_ACK -> notifyAckWaiters(raw)
             Cs2Framing.MSG_DRW -> {
                 if (raw.size < 8 || raw[4] != Cs2Framing.MSG_DRW_ACK) return
@@ -557,6 +632,8 @@ class Cs2LanTransport(
                 val chunk = raw.copyOfRange(8, raw.size)
                 if (isUdp) {
                     sendAck(ch, seq)
+                } else {
+                    maybeSendKeepalive(gen)
                 }
                 when (ch) {
                     Cs2Framing.CH_CMD -> {
@@ -575,13 +652,8 @@ class Cs2LanTransport(
         reason: String,
         onDisconnected: (generation: Long, reason: String) -> Unit,
     ) {
-        while (true) {
-            val prev = disconnectedGen.get()
-            if (prev >= gen) return
-            if (disconnectedGen.compareAndSet(prev, gen)) {
-                onDisconnected(gen, reason)
-                return
-            }
+        if (disconnectGuard.tryAcquireFire(gen)) {
+            onDisconnected(gen, reason)
         }
     }
 
@@ -635,6 +707,9 @@ class Cs2LanTransport(
     private fun closeInternal() {
         closed = true
         currentGeneration = sessionGenCounter.incrementAndGet()
+        val ticker = keepaliveThread
+        keepaliveThread = null
+        ticker?.interrupt()
         cmdChannel.close()
         mediaChannel.close()
         wakeAllAckWaiters()
@@ -660,6 +735,7 @@ class Cs2LanTransport(
         private const val TRIAL_DEADLINE_MS = 750
         private const val TCP_CONNECT_TIMEOUT_MS = 3_000
         private const val READ_TIMEOUT_MS = 4_000
+        private const val KEEPALIVE_INTERVAL_MS = 1_000L
         private const val CLOSE_TIMEOUT_MS = 300
         private const val UDP_ACK_TIMEOUT_MS = 550L
         private const val UDP_ACK_MAX_TRIES = 4

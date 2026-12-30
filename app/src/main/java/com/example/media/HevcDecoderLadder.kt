@@ -15,6 +15,52 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
+ * Pure-Kotlin HW-stall retry policy (retries HW once before switching to SW fallback).
+ */
+internal class DecoderStallPolicy {
+    enum class Action {
+        RETRY_HW,
+        SWITCH_SW,
+        QUALITY_STALLED,
+    }
+
+    var usingSoftwareFallback: Boolean = false
+        private set
+
+    var hwStallRetried: Boolean = false
+        private set
+
+    fun reset() {
+        usingSoftwareFallback = false
+        hwStallRetried = false
+    }
+
+    fun resetRetryOnly() {
+        hwStallRetried = false
+    }
+
+    fun forceSoftware() {
+        usingSoftwareFallback = true
+    }
+
+    fun onFrameRendered() {
+        hwStallRetried = false
+    }
+
+    fun onFailure(): Action = when {
+        !usingSoftwareFallback && !hwStallRetried -> {
+            hwStallRetried = true
+            Action.RETRY_HW
+        }
+        !usingSoftwareFallback -> {
+            usingSoftwareFallback = true
+            Action.SWITCH_SW
+        }
+        else -> Action.QUALITY_STALLED
+    }
+}
+
+/**
  * Single-threaded HandlerThread HEVC decoder actor per camera.
  * Implements HW-first selection, SW fallback (c2.android.hevc.decoder),
  * canonical 4-byte Annex-B normalization, strict IDR_QUEUE gate,
@@ -42,8 +88,7 @@ class HevcDecoderLadder(
     @Volatile
     private var activeCodecIsHw: Boolean = true
 
-    @Volatile
-    private var usingSoftwareFallback = false
+    private val stallPolicy = DecoderStallPolicy()
 
     @Volatile
     private var currentQuality: VideoQuality = VideoQuality.Q_360P
@@ -73,7 +118,6 @@ class HevcDecoderLadder(
         VideoDimensions(VideoQuality.Q_360P.targetWidth, VideoQuality.Q_360P.targetHeight),
     )
     private var firstFrameReported = false
-    private var hwStallRetried = false
 
     fun attachSurface(surface: Surface?) {
         handler.post {
@@ -95,9 +139,8 @@ class HevcDecoderLadder(
             MicamTrace.section("hevc.reconfig") {
                 currentQuality = quality
                 firstFrameReported = false
-                hwStallRetried = false
+                stallPolicy.reset()
                 lastRenderedAtMs = 0L
-                usingSoftwareFallback = false
                 idrGate.reset(VideoDimensions(quality.targetWidth, quality.targetHeight))
                 releaseCodecInternal()
                 resetPerfWindow(System.currentTimeMillis())
@@ -109,7 +152,7 @@ class HevcDecoderLadder(
         handler.post {
             if (released) return@post
             firstFrameReported = false
-            hwStallRetried = false
+            stallPolicy.resetRetryOnly()
             lastRenderedAtMs = 0L
             idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
             releaseCodecInternal()
@@ -177,10 +220,10 @@ class HevcDecoderLadder(
                 idrWaitDrops.incrementAndGet()
                 return
             }
-            val ok = configureCodec(surface, spsDims, csd0, preferHardware = !usingSoftwareFallback)
+            val ok = configureCodec(surface, spsDims, csd0, preferHardware = !stallPolicy.usingSoftwareFallback)
             if (!ok) {
-                if (!usingSoftwareFallback) {
-                    usingSoftwareFallback = true
+                if (!stallPolicy.usingSoftwareFallback) {
+                    stallPolicy.forceSoftware()
                     if (!configureCodec(surface, spsDims, csd0, preferHardware = false)) {
                         onQualityStalled(currentQuality)
                         return
@@ -210,6 +253,9 @@ class HevcDecoderLadder(
                         codec.queueInputBuffer(inIdx, 0, annexB.size, ptsUs, flags)
                         if (decision == IdrGateStateMachine.Decision.QUEUE_OK_KEYFRAME) {
                             idrGate.markKeyframeQueuedOk()
+                            if (lastRenderedAtMs == 0L) {
+                                lastRenderedAtMs = System.currentTimeMillis()
+                            }
                             onFirstIdrSeen?.invoke(annexB.size)
                         }
                     }
@@ -252,6 +298,7 @@ class HevcDecoderLadder(
         var renderedAny = false
         var outCount = 0L
         MicamTrace.section("hevc.output") {
+            @Suppress("DEPRECATION")
             while (!released) {
                 val outIdx = codec.dequeueOutputBuffer(info, 0L)
                 when {
@@ -261,17 +308,21 @@ class HevcDecoderLadder(
                         outCount++
                     }
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> continue
+                    outIdx == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> continue
+                    outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> break
                     else -> break
                 }
             }
         }
         val now = System.currentTimeMillis()
         if (renderedAny) {
-            hwStallRetried = false
+            stallPolicy.onFrameRendered()
             lastRenderedAtMs = now
-            decodedInWindow += outCount
             if (!firstFrameReported) {
                 firstFrameReported = true
+                resetPerfWindow(now)
+                droppedBacklogFrames.set(0L)
+                idrWaitDrops.set(0L)
                 val d = configuredDims
                 MicamTrace.logHevc(
                     camLabel = camLabel,
@@ -282,6 +333,8 @@ class HevcDecoderLadder(
                     h = d?.height ?: 0,
                 )
                 onFirstFrameRendered(currentQuality)
+            } else {
+                decodedInWindow += outCount
             }
         } else if (lastRenderedAtMs > 0L && now - lastRenderedAtMs >= STALL_TIMEOUT_MS) {
             handleDecodeFailure()
@@ -290,14 +343,16 @@ class HevcDecoderLadder(
 
     private fun handleDecodeFailure() {
         releaseCodecInternal()
-        if (!usingSoftwareFallback && !hwStallRetried) {
-            hwStallRetried = true
-            idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
-        } else if (!usingSoftwareFallback) {
-            usingSoftwareFallback = true
-            idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
-        } else {
-            onQualityStalled(currentQuality)
+        lastRenderedAtMs = 0L
+        when (stallPolicy.onFailure()) {
+            DecoderStallPolicy.Action.RETRY_HW,
+            DecoderStallPolicy.Action.SWITCH_SW,
+            -> {
+                idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
+            }
+            DecoderStallPolicy.Action.QUALITY_STALLED -> {
+                onQualityStalled(currentQuality)
+            }
         }
     }
 
@@ -309,17 +364,27 @@ class HevcDecoderLadder(
     ): Boolean = MicamTrace.section("hevc.config") {
         releaseCodecInternal()
         try {
-            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, dims.width, dims.height).apply {
-                setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(csd0))
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, maxOf(dims.width * dims.height / 2, 256 * 1024))
-            }
             val codecName = findHevcDecoderName(preferHardware)
             val codec = if (codecName != null) {
                 MediaCodec.createByCodecName(codecName)
             } else {
                 MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
             }
-            codec.configure(format, surface, null, 0)
+            val maxInputSize = maxOf(dims.width * dims.height, MIN_MAX_INPUT_SIZE_BYTES)
+            val lowLatencyFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, dims.width, dims.height).apply {
+                setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(csd0))
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, maxInputSize)
+                setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+            }
+            try {
+                codec.configure(lowLatencyFormat, surface, null, 0)
+            } catch (_: Exception) {
+                val standardFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, dims.width, dims.height).apply {
+                    setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(csd0))
+                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, maxInputSize)
+                }
+                codec.configure(standardFormat, surface, null, 0)
+            }
             codec.start()
             val resolvedName = runCatching { codec.name }.getOrDefault(codecName ?: "unknown")
             val isHw = isHardwareCodecName(resolvedName)
@@ -327,8 +392,9 @@ class HevcDecoderLadder(
             activeCodecName = resolvedName
             activeCodecIsHw = isHw
             configuredDims = dims
-            lastRenderedAtMs = System.currentTimeMillis()
-            if (perfWindowStartMs == 0L) resetPerfWindow(lastRenderedAtMs)
+            // Initialize stall timer when the first IDR is queued (not during configureCodec).
+            lastRenderedAtMs = 0L
+            if (perfWindowStartMs == 0L) resetPerfWindow(System.currentTimeMillis())
             MicamTrace.logHevc(
                 camLabel = camLabel,
                 step = "config",
@@ -452,8 +518,9 @@ class HevcDecoderLadder(
     companion object {
         private const val TAG = "HevcDecoderLadder"
         private const val INPUT_TIMEOUT_US = 8_000L
-        private const val STALL_TIMEOUT_MS = 4_500L
-        private const val MAX_QUEUED_FRAMES = 8
+        internal const val STALL_TIMEOUT_MS = 5_000L
+        internal const val MAX_QUEUED_FRAMES = 24
+        private const val MIN_MAX_INPUT_SIZE_BYTES = 1024 * 1024
         private const val PERF_HEARTBEAT_MS = 5_000L
     }
 }

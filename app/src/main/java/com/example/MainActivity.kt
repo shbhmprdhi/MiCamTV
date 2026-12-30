@@ -26,6 +26,7 @@ import com.example.security.MicamTrace
 import com.example.ui.MainEffect
 import com.example.ui.MiCameraRoot
 import com.example.ui.MiCameraViewModel
+import com.example.ui.pip.OverlayPipController
 import com.example.ui.theme.MiCameraTheme
 
 /**
@@ -208,12 +209,16 @@ class MainActivity : ComponentActivity() {
 
         if (!hasPipFeature || opsMode == AppOpsManager.MODE_IGNORED || opsMode == AppOpsManager.MODE_ERRORED) {
             if (tryOverlayFallback(hasPipFeature, opsLabel, isResumed, hasFocus)) return
+            val canOverlay = android.provider.Settings.canDrawOverlays(this)
             val msg = if (!hasPipFeature) {
                 "Enable 'Display over other apps' for Mi Camera to show the mini-window"
             } else {
                 "Allow Picture-in-Picture or 'Display over other apps' in TV Settings → Apps → Mi Camera"
             }
             viewModel.showToast(msg)
+            if (!canOverlay) {
+                runCatching { startActivity(OverlayPipController.buildOverlayPermissionIntent(this)) }
+            }
             return
         }
 

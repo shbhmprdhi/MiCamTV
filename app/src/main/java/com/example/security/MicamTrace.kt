@@ -153,9 +153,16 @@ object MicamTrace {
         emit(formatHotkeyEvent(event, detail))
     }
 
-    fun logCs2(camLabel: String, step: String, code: String = "", durMs: Long = 0L, err: String = "") {
+    fun logCs2(
+        camLabel: String,
+        step: String,
+        code: String = "",
+        durMs: Long = 0L,
+        err: String = "",
+        pingsSent: Long? = null,
+    ) {
         if (!isVerbose()) return
-        emit(formatCs2Event(camLabel, step, code, durMs, err))
+        emit(formatCs2Event(camLabel, step, code, durMs, err, pingsSent))
     }
 
     fun logMiss(camLabel: String, step: String, bytes: Int? = null, durMs: Long = 0L, err: String = "") {
@@ -221,11 +228,13 @@ object MicamTrace {
         code: String = "",
         durMs: Long = 0L,
         err: String = "",
+        pingsSent: Long? = null,
     ): String = LogSanitizer.sanitize(
         buildString {
             append("event=cs2 step=").append(step)
             append(" cam=").append(sanitizeCamLabel(camLabel))
             if (code.isNotBlank()) append(" code=").append(code.take(32))
+            if (pingsSent != null) append(" pingsSent=").append(pingsSent)
             append(" durMs=").append(durMs)
             if (err.isNotBlank()) append(" err=").append(err.take(40))
         },
