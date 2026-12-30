@@ -6,7 +6,7 @@ package com.example.security
  */
 object LogSanitizer {
     private val keyValueSecretRegex = Regex(
-        pattern = """(?i)(serviceToken|passToken|ssecurity|crc_key|sign|public_key|privateKey|private_key|password|token|authorization|cookie|set-cookie)\s*[:=]\s*("?)[^",\s;&}]+\2""",
+        pattern = """(?i)(serviceToken|passToken|ssecurity|crc_key|sign|public_key|privateKey|private_key|password|token|authorization|cookie|set-cookie|PassportDeviceId|p2p_id|init_string|license|cUserId|userId|did|uid)\s*[:=]\s*("?)[^",\s;&}]+\2""",
     )
     private val jsonSecretRegex = Regex(
         pattern = """(?i)"(serviceToken|passToken|ssecurity|crc_key|sign|public_key|privateKey|private_key|password|token|license|init_string|p2p_id|did)"\s*:\s*"[^"]*"""",

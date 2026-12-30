@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.hotkey.HotkeyAction
 import com.example.hotkey.HotkeyActionMapper
 import com.example.hotkey.HotkeyController
+import com.example.security.MicamTrace
 import com.example.ui.MainEffect
 import com.example.ui.MiCameraRoot
 import com.example.ui.MiCameraViewModel
@@ -38,6 +39,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        MicamTrace.logLifecycle("onCreate", "hasSaved=${savedInstanceState != null}")
         enableEdgeToEdge()
         hideSystemBars()
 
@@ -64,7 +66,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        MicamTrace.logLifecycle("onStart", "inPip=$isInPictureInPictureMode")
         HotkeyController.updateActivityVisibility(
+            owner = this,
             visibleOrPip = true,
             inPip = isInPictureInPictureMode,
         )
@@ -75,11 +79,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         HotkeyController.updateActivityVisibility(
+            owner = this,
             visibleOrPip = true,
             inPip = isInPictureInPictureMode,
         )
         viewModel.updateAccessibilityEnabled(HotkeyController.isAccessibilityServiceEnabled(this))
-        if (!isInPictureInPictureMode && viewModel.consumePendingEnterPipOnResume()) {
+        if (!isFinishing && !isDestroyed && !isInPictureInPictureMode && viewModel.consumePendingEnterPipOnResume()) {
             // Enter native API 34 PiP cleanly once the activity is resumed.
             enterTvPip()
         }
@@ -87,7 +92,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        MicamTrace.logLifecycle("onStop", "inPip=$isInPictureInPictureMode finishing=$isFinishing")
         HotkeyController.updateActivityVisibility(
+            owner = this,
             visibleOrPip = isInPictureInPictureMode,
             inPip = isInPictureInPictureMode,
         )
@@ -98,8 +105,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        MicamTrace.logLifecycle("onDestroy", "cfg=$isChangingConfigurations")
         if (!isChangingConfigurations) {
-            HotkeyController.detachActivity()
+            HotkeyController.detachActivity(this)
         }
         super.onDestroy()
     }
@@ -107,6 +115,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        attachHotkeyController()
         val handledHotkey = consumeHotkeyExtra(intent)
         if (!handledHotkey && !isInPictureInPictureMode) {
             viewModel.onPictureInPictureChanged(false)
@@ -118,6 +127,7 @@ class MainActivity : ComponentActivity() {
         newConfig: Configuration,
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        MicamTrace.logLifecycle("onPipChanged", "inPip=$isInPictureInPictureMode")
         wasInPip = isInPictureInPictureMode
         viewModel.onPictureInPictureChanged(isInPictureInPictureMode)
         if (!isInPictureInPictureMode) {
@@ -127,20 +137,21 @@ class MainActivity : ComponentActivity() {
 
     private fun attachHotkeyController() {
         HotkeyController.attachActivity(
+            owner = this,
             inPip = isInPictureInPictureMode,
             onAction = { action ->
                 val shouldEnterPip = viewModel.handleHotkeyAction(
                     action = action,
                     currentlyInPip = isInPictureInPictureMode,
                 )
-                if (shouldEnterPip && !isInPictureInPictureMode) {
+                if (shouldEnterPip && !isFinishing && !isDestroyed && !isInPictureInPictureMode) {
                     viewModel.consumePendingEnterPipOnResume()
                     enterTvPip()
                 }
             },
             onCloseUi = {
                 if (!isFinishing && !isDestroyed) {
-                    finishAndRemoveTask()
+                    runCatching { finishAndRemoveTask() }
                 }
             },
         )
@@ -151,9 +162,9 @@ class MainActivity : ComponentActivity() {
         // Remove immediately so configuration changes never re-trigger the hotkey.
         targetIntent.removeExtra(HotkeyActionMapper.EXTRA_HOTKEY_ACTION)
         val action = HotkeyActionMapper.parseAction(raw) ?: return false
+        HotkeyController.consumePendingAction()
         if (action == HotkeyAction.STOP_ALL) {
-            viewModel.handleHotkeyAction(action, currentlyInPip = isInPictureInPictureMode)
-            finishAndRemoveTask()
+            HotkeyController.stopAllAndCloseUi(context = this)
             return true
         }
         viewModel.handleHotkeyAction(action, currentlyInPip = isInPictureInPictureMode)
@@ -161,11 +172,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enterTvPip() {
-        val params = PictureInPictureParams.Builder()
-            .setAspectRatio(Rational(16, 9))
-            .setSeamlessResizeEnabled(true)
-            .build()
-        runCatching { enterPictureInPictureMode(params) }
+        MicamTrace.section("ui.switch_pip") {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .setSeamlessResizeEnabled(true)
+                .build()
+            runCatching { enterPictureInPictureMode(params) }
+        }
     }
 
     private fun hideSystemBars() {

@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.media.CameraStreamUiState
 import com.example.protocol.miss.PtzDirection
+import com.example.security.MicamTrace
 import com.example.ui.theme.CinemaTextPrimary
 import com.example.ui.theme.GoogleTvFocusBlue
 import com.example.ui.theme.OledCanvas
@@ -91,7 +92,13 @@ fun FullscreenOrPtzScreen(
     onSurfaceChanged: (cameraId: String, surface: Surface?) -> Unit,
 ) {
     BackHandler {
-        if (isPtzMode) onExitPtz() else onAllCameras()
+        val t0 = System.nanoTime()
+        val screenName = if (isPtzMode) "Ptz" else "Fullscreen"
+        MicamTrace.section("ui.back") {
+            if (isPtzMode) onExitPtz() else onAllCameras()
+        }
+        val durMs = (System.nanoTime() - t0) / 1_000_000L
+        MicamTrace.logBack(screenName, "KEYCODE_BACK", consumed = true, durationMs = durMs)
     }
 
     val rootFocus = remember { FocusRequester() }
@@ -126,6 +133,8 @@ fun FullscreenOrPtzScreen(
             .focusRequester(rootFocus)
             .focusable()
             .onPreviewKeyEvent { ev ->
+                // Never swallow BACK/ESCAPE so BackHandler always responds immediately.
+                if (ev.key == Key.Back || ev.key == Key.Escape) return@onPreviewKeyEvent false
                 if (isInPipMode) return@onPreviewKeyEvent false
                 if (isPtzMode) {
                     if (ev.type == KeyEventType.KeyDown) {
@@ -137,7 +146,7 @@ fun FullscreenOrPtzScreen(
                             else -> false
                         }
                     } else if (ev.type == KeyEventType.KeyUp &&
-                        (ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.Back)
+                        (ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter)
                     ) {
                         onExitPtz()
                         true

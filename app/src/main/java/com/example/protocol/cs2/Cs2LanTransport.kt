@@ -2,6 +2,7 @@ package com.example.protocol.cs2
 
 import android.util.Log
 import com.example.security.LogSanitizer
+import com.example.security.MicamTrace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -67,43 +68,48 @@ class Cs2LanTransport(
         get() = !closed && ((tcpSocket?.isConnected == true && tcpSocket?.isClosed == false) || udpPeer != null)
 
     suspend fun connect(listener: FrameListener): Boolean = withContext(Dispatchers.IO) {
-        closeInternal()
-        closed = false
-        val gen = sessionGenCounter.incrementAndGet()
-        currentGeneration = gen
+        MicamTrace.beginSectionSafe("cs2.connect")
+        try {
+            closeInternal()
+            closed = false
+            val gen = sessionGenCounter.incrementAndGet()
+            currentGeneration = gen
 
-        val interfaces = enumerateLanInterfaces()
-        Log.d(TAG, "LAN interfaces detected: ${interfaces.size}")
+            val interfaces = enumerateLanInterfaces()
+            Log.d(TAG, "LAN interfaces detected: ${interfaces.size}")
 
-        val probeResult = probeLanCamera(interfaces, gen)
-        val probeIp = probeResult?.ipBytes?.let {
-            runCatching { InetAddress.getByAddress(it) as? Inet4Address }.getOrNull()
-        }?.takeIf { isPrivateLanIpv4(it) }
-        val cachedIp = cachedLocalIp?.takeIf { it.isNotBlank() }?.let {
-            runCatching { InetAddress.getByName(it) as? Inet4Address }.getOrNull()
-        }?.takeIf { isPrivateLanIpv4(it) }
-        val peerIp = probeIp ?: cachedIp
+            val probeResult = probeLanCamera(interfaces, gen)
+            val probeIp = probeResult?.ipBytes?.let {
+                runCatching { InetAddress.getByAddress(it) as? Inet4Address }.getOrNull()
+            }?.takeIf { isPrivateLanIpv4(it) }
+            val cachedIp = cachedLocalIp?.takeIf { it.isNotBlank() }?.let {
+                runCatching { InetAddress.getByName(it) as? Inet4Address }.getOrNull()
+            }?.takeIf { isPrivateLanIpv4(it) }
+            val peerIp = probeIp ?: cachedIp
 
-        if (peerIp == null) {
-            Log.w(TAG, "LAN probe could not resolve local camera address")
-            return@withContext false
+            if (peerIp == null) {
+                Log.w(TAG, "LAN probe could not resolve local camera address")
+                return@withContext false
+            }
+
+            val tcpPort = probeResult?.tcpPort ?: fallbackPort.takeIf { it in 1..65535 } ?: Cs2Framing.LAN_SEARCH_PORT
+            // Prefer CS2+TCP with 750ms deadline and TCP_NODELAY
+            val tcpOk = tryConnectTcp(peerIp, tcpPort, gen)
+            if (tcpOk) {
+                startTcpReader(gen, listener)
+                return@withContext true
+            }
+
+            // Fallback to UDP only if TCP fails
+            val udpOk = tryConnectUdp(peerIp, fallbackPort.takeIf { it in 1..65535 } ?: Cs2Framing.LAN_SEARCH_PORT, gen)
+            if (udpOk) {
+                startUdpReader(gen, listener)
+                return@withContext true
+            }
+            false
+        } finally {
+            MicamTrace.endSectionSafe()
         }
-
-        val tcpPort = probeResult?.tcpPort ?: fallbackPort.takeIf { it in 1..65535 } ?: Cs2Framing.LAN_SEARCH_PORT
-        // Prefer CS2+TCP with 750ms deadline and TCP_NODELAY
-        val tcpOk = tryConnectTcp(peerIp, tcpPort, gen)
-        if (tcpOk) {
-            startTcpReader(gen, listener)
-            return@withContext true
-        }
-
-        // Fallback to UDP only if TCP fails
-        val udpOk = tryConnectUdp(peerIp, fallbackPort.takeIf { it in 1..65535 } ?: Cs2Framing.LAN_SEARCH_PORT, gen)
-        if (udpOk) {
-            startUdpReader(gen, listener)
-            return@withContext true
-        }
-        false
     }
 
     fun sendMissCommand(cmd: Int, sealedPayload: ByteArray): Boolean {
@@ -356,19 +362,25 @@ class Cs2LanTransport(
     private fun closeInternal() {
         closed = true
         currentGeneration = sessionGenCounter.incrementAndGet()
-        runCatching { tcpOut?.close() }
-        runCatching { tcpSocket?.close() }
-        runCatching { udpSocket?.close() }
+        val sock = tcpSocket
+        val out = tcpOut
+        val udp = udpSocket
         tcpOut = null
         tcpSocket = null
         udpSocket = null
         udpPeer = null
+        // Close raw socket FIRST (no flush stall) so any blocked I/O aborts immediately.
+        runCatching { sock?.soTimeout = CLOSE_TIMEOUT_MS }
+        runCatching { sock?.close() }
+        runCatching { out?.close() }
+        runCatching { udp?.close() }
     }
 
     companion object {
         private const val TAG = "Cs2LanTransport"
         private const val TRIAL_DEADLINE_MS = 750
         private const val READ_TIMEOUT_MS = 4000
+        private const val CLOSE_TIMEOUT_MS = 300
         private const val MAX_CS2_FRAME_BYTES = 256 * 1024
 
         fun isPrivateLanIpv4(addr: Inet4Address): Boolean =

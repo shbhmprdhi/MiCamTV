@@ -1,0 +1,194 @@
+package com.example.security
+
+import android.os.Debug
+import android.os.Trace
+import android.util.Log
+import java.util.Locale
+
+/**
+ * Lightweight ADB-controlled verbose logging and Perfetto (`android.os.Trace`) helper.
+ *
+ * Enable on Release builds via:
+ *   `adb shell setprop log.tag.MiCamTrace VERBOSE`
+ * Disable via:
+ *   `adb shell setprop log.tag.MiCamTrace WARN`
+ *
+ * Zero UI bloat, zero external dependencies, zero file writes. Every line passes through
+ * [LogSanitizer] so tokens, keys, DIDs, UIDs, and LAN IPs are never emitted.
+ */
+object MicamTrace {
+    const val TAG = "MiCamTrace"
+    private const val MAX_SECTION_CHARS = 127
+
+    fun isVerbose(): Boolean = runCatching {
+        Log.isLoggable(TAG, Log.VERBOSE)
+    }.getOrDefault(false)
+
+    fun isTraceActive(): Boolean = runCatching {
+        Trace.isEnabled() || isVerbose()
+    }.getOrDefault(false)
+
+    inline fun <T> section(name: String, block: () -> T): T {
+        val active = isTraceActive()
+        if (active) {
+            beginSectionSafe(name)
+        }
+        return try {
+            block()
+        } finally {
+            if (active) {
+                endSectionSafe()
+            }
+        }
+    }
+
+    fun beginSectionSafe(name: String) {
+        runCatching {
+            val safe = if (name.length > MAX_SECTION_CHARS) name.substring(0, MAX_SECTION_CHARS) else name
+            Trace.beginSection(safe)
+        }
+    }
+
+    fun endSectionSafe() {
+        runCatching { Trace.endSection() }
+    }
+
+    fun logBack(screen: String, action: String, consumed: Boolean, durationMs: Long) {
+        if (!isVerbose()) return
+        emit(formatBackEvent(screen, action, consumed, durationMs))
+    }
+
+    fun logScreen(fromScreen: String, toScreen: String, reason: String, durationMs: Long = 0L) {
+        if (!isVerbose()) return
+        emit(formatScreenEvent(fromScreen, toScreen, reason, durationMs))
+    }
+
+    fun logQuality(camLabel: String, requested: String, actual: String, txCmd: String, reason: String) {
+        if (!isVerbose()) return
+        emit(formatQualityEvent(camLabel, requested, actual, txCmd, reason))
+    }
+
+    fun logPerf(
+        camLabel: String,
+        resolution: String,
+        codecName: String,
+        isHw: Boolean,
+        fps: Float,
+        droppedFrames: Long,
+        idrDrops: Long,
+        avgMs: Float,
+        maxMs: Float,
+        queueDepth: Int,
+    ) {
+        if (!isVerbose()) return
+        val rt = Runtime.getRuntime()
+        val heapMb = ((rt.totalMemory() - rt.freeMemory()) / (1024.0 * 1024.0)).toFloat()
+        val nativeHeapMb = runCatching { Debug.getNativeHeapAllocatedSize() / (1024.0 * 1024.0) }
+            .getOrDefault(0.0).toFloat()
+        emit(
+            formatPerfEvent(
+                camLabel = camLabel,
+                resolution = resolution,
+                codecName = codecName,
+                isHw = isHw,
+                fps = fps,
+                droppedFrames = droppedFrames,
+                idrDrops = idrDrops,
+                avgMs = avgMs,
+                maxMs = maxMs,
+                queueDepth = queueDepth,
+                heapMb = heapMb,
+                nativeHeapMb = nativeHeapMb,
+            ),
+        )
+    }
+
+    fun logLifecycle(event: String, detail: String = "") {
+        if (!isVerbose()) return
+        emit(formatLifecycleEvent(event, detail))
+    }
+
+    fun logHotkey(event: String, detail: String = "") {
+        if (!isVerbose()) return
+        emit(formatHotkeyEvent(event, detail))
+    }
+
+    private fun emit(raw: String) {
+        runCatching { Log.v(TAG, LogSanitizer.sanitize(raw)) }
+    }
+
+    // --- Pure-Kotlin sanitized formatters (unit-testable on JVM without Robolectric) ---
+
+    fun sanitizeCamLabel(rawLabel: String?, index: Int? = null): String {
+        if (index != null && index >= 0) return "cam$index"
+        val cleaned = rawLabel.orEmpty()
+            .replace(Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b"""), "")
+            .replace(Regex("""[0-9]{6,}"""), "")
+            .replace(Regex("""[^A-Za-z0-9_-]+"""), "_")
+            .trim('_')
+            .take(16)
+        return cleaned.ifEmpty { "cam" }
+    }
+
+    fun formatBackEvent(screen: String, action: String, consumed: Boolean, durationMs: Long): String =
+        LogSanitizer.sanitize("event=back screen=$screen action=$action consumed=$consumed durMs=$durationMs")
+
+    fun formatScreenEvent(fromScreen: String, toScreen: String, reason: String, durationMs: Long): String =
+        LogSanitizer.sanitize("event=screen from=$fromScreen to=$toScreen reason=$reason durMs=$durationMs")
+
+    fun formatQualityEvent(
+        camLabel: String,
+        requested: String,
+        actual: String,
+        txCmd: String,
+        reason: String,
+    ): String = LogSanitizer.sanitize(
+        "event=quality cam=${sanitizeCamLabel(camLabel)} req=$requested actual=$actual tx=$txCmd reason=$reason",
+    )
+
+    fun formatPerfEvent(
+        camLabel: String,
+        resolution: String,
+        codecName: String,
+        isHw: Boolean,
+        fps: Float,
+        droppedFrames: Long,
+        idrDrops: Long,
+        avgMs: Float,
+        maxMs: Float,
+        queueDepth: Int,
+        heapMb: Float,
+        nativeHeapMb: Float,
+    ): String {
+        val kind = if (isHw) "HW" else "SW"
+        val safeCodec = codecName.ifBlank { "none" }.replace(Regex("""\s+"""), "_")
+        return LogSanitizer.sanitize(
+            String.format(
+                Locale.US,
+                "event=perf cam=%s res=%s codec=%s(%s) fps=%.1f drop=%d idrDrop=%d avgMs=%.1f maxMs=%.1f qDepth=%d heapMb=%.1f nativeMb=%.1f",
+                sanitizeCamLabel(camLabel),
+                resolution,
+                safeCodec,
+                kind,
+                fps,
+                droppedFrames,
+                idrDrops,
+                avgMs,
+                maxMs,
+                queueDepth,
+                heapMb,
+                nativeHeapMb,
+            ),
+        )
+    }
+
+    fun formatLifecycleEvent(event: String, detail: String = ""): String =
+        LogSanitizer.sanitize(
+            if (detail.isBlank()) "event=lifecycle name=$event" else "event=lifecycle name=$event $detail",
+        )
+
+    fun formatHotkeyEvent(event: String, detail: String = ""): String =
+        LogSanitizer.sanitize(
+            if (detail.isBlank()) "event=hotkey name=$event" else "event=hotkey name=$event $detail",
+        )
+}

@@ -22,12 +22,14 @@ import com.example.hotkey.PipCameraTarget
 import com.example.media.CameraStreamSession
 import com.example.media.CameraStreamUiState
 import com.example.protocol.miss.PtzDirection
-import com.example.protocol.miss.VideoQuality
+import com.example.security.MicamTrace
 import com.example.updater.AppUpdater
 import com.example.updater.UpdateCheckResult
 import com.example.updater.UpdateDownloadResult
 import com.example.updater.UpdateManifest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +39,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
 sealed interface TvScreen {
@@ -114,6 +119,10 @@ class MiCameraViewModel(
     private val stateCollectorJobs = ConcurrentHashMap<String, Job>()
     private val attachedSurfaces = ConcurrentHashMap<String, Surface>()
 
+    private val vaultMutex = Mutex()
+    @Volatile
+    private var vaultGeneration: Long = 0L
+
     private var qrFlowJob: Job? = null
     private var qrCountdownJob: Job? = null
     private var autoUpdateCheckedThisSession = false
@@ -122,13 +131,52 @@ class MiCameraViewModel(
     @Volatile
     var isSwitchingPipCamera: Boolean = false
         private set
+    @Volatile
+    private var stoppedByHotkey: Boolean = false
 
     init {
-        HotkeyController.registerProcessStopCallback {
-            stopAllStreams(sendStopCommand = true)
+        HotkeyController.registerProcessStopCallback(owner = this) {
+            handleHotkeyAction(HotkeyAction.STOP_ALL, currentlyInPip = HotkeyController.isActivityInPip)
         }
         if (vaultState.session != null) {
             ensureSessionsCreated(vaultState.cameras)
+        }
+    }
+
+    private fun screenLabel(screen: TvScreen): String = when (screen) {
+        TvScreen.Welcome -> "Welcome"
+        TvScreen.QrLogin -> "QrLogin"
+        TvScreen.Spotlight -> "Spotlight"
+        is TvScreen.Fullscreen -> "Fullscreen"
+        is TvScreen.Ptz -> "Ptz"
+    }
+
+    private fun saveVaultAsync(snapshot: VaultState) {
+        val gen = vaultGeneration
+        viewModelScope.launch(Dispatchers.IO) {
+            vaultMutex.withLock {
+                if (vaultGeneration == gen) {
+                    vaultStore.save(snapshot)
+                }
+            }
+        }
+    }
+
+    private fun executeCameraAction(action: CameraAction) {
+        val session = sessions[action.cameraId] ?: return
+        when (action.type) {
+            CameraAction.Type.STOP_AND_RELEASE -> {
+                session.stopStreaming(sendStopCommand = true, reason = action.reason)
+            }
+            CameraAction.Type.START_SPOTLIGHT_360P -> {
+                session.startSpotlight360p()
+            }
+            CameraAction.Type.DOWNGRADE_SPOTLIGHT_360P -> {
+                session.downgradeToSpotlight360p()
+            }
+            CameraAction.Type.SWITCH_FULLSCREEN_2K -> {
+                session.startFullscreen2K()
+            }
         }
     }
 
@@ -140,6 +188,7 @@ class MiCameraViewModel(
         val session = vaultState.session
         when (action) {
             HotkeyAction.STOP_ALL -> {
+                stoppedByHotkey = true
                 pendingEnterPipOnResume = false
                 pendingPipCameraId = null
                 isSwitchingPipCamera = false
@@ -149,11 +198,14 @@ class MiCameraViewModel(
             }
 
             HotkeyAction.OPEN_SPOTLIGHT -> {
+                val from = screenLabel(_uiState.value.screen)
+                stoppedByHotkey = false
                 pendingEnterPipOnResume = false
                 pendingPipCameraId = null
                 isSwitchingPipCamera = false
                 if (session == null) {
                     _uiState.update { it.copy(screen = TvScreen.Welcome, suppressControlsForDirectPip = false, isInPipMode = false) }
+                    MicamTrace.logScreen(from, "Welcome", "hotkey_blue_unauthed")
                     return false
                 }
                 ensureSessionsCreated(vaultState.cameras)
@@ -165,6 +217,7 @@ class MiCameraViewModel(
                         utilityMenuOpen = false,
                     )
                 }
+                MicamTrace.logScreen(from, "Spotlight", "hotkey_blue")
                 if (vaultState.cameras.isEmpty()) {
                     refreshCameras(session)
                 } else {
@@ -184,6 +237,7 @@ class MiCameraViewModel(
     }
 
     private fun handleDirectPipHotkey(target: PipCameraTarget, currentlyInPip: Boolean): Boolean {
+        stoppedByHotkey = false
         val session = vaultState.session
         if (session == null) {
             pendingEnterPipOnResume = false
@@ -225,9 +279,10 @@ class MiCameraViewModel(
 
         // Stop the other camera (TX 0x103) and mute/release audio (TX 0x105);
         // dial ONLY the target camera straight at 360p (videoquality=1, enableaudio=0).
+        MicamTrace.logScreen(screenLabel(_uiState.value.screen), "Fullscreen", "hotkey_pip")
         sessions.forEach { (id, camSession) ->
             if (id != targetCam.did) {
-                camSession.stopStreaming(sendStopCommand = true)
+                camSession.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder")
             } else {
                 camSession.startPip360pOnly()
             }
@@ -241,20 +296,28 @@ class MiCameraViewModel(
     }
 
     fun consumePendingEnterPipOnResume(): Boolean {
+        if (stoppedByHotkey) {
+            pendingEnterPipOnResume = false
+            return false
+        }
         val shouldEnter = pendingEnterPipOnResume
         pendingEnterPipOnResume = false
         return shouldEnter
     }
 
     fun onAppStarted(returningFromPip: Boolean) {
+        if (stoppedByHotkey) return
         val session = vaultState.session ?: return
         if (returningFromPip) {
+            val screen = _uiState.value.screen
             val activeId = pendingPipCameraId
-                ?: (_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId
-                ?: (_uiState.value.screen as? TvScreen.Ptz)?.cameraId
+                ?: (screen as? TvScreen.Fullscreen)?.cameraId
+                ?: (screen as? TvScreen.Ptz)?.cameraId
             _uiState.update { it.copy(isInPipMode = false, suppressControlsForDirectPip = false) }
-            if (activeId != null) {
+            if (activeId != null && (screen is TvScreen.Fullscreen || screen is TvScreen.Ptz)) {
                 sessions[activeId]?.exitPipTo2K()
+            } else if (screen == TvScreen.Spotlight) {
+                startSpotlightStreams()
             }
             return
         }
@@ -268,7 +331,7 @@ class MiCameraViewModel(
                 if (id == directPipId) {
                     camSession.startPip360pOnly()
                 } else {
-                    camSession.stopStreaming(sendStopCommand = true)
+                    camSession.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder")
                 }
             }
             return
@@ -276,8 +339,14 @@ class MiCameraViewModel(
 
         when (val screen = _uiState.value.screen) {
             TvScreen.Spotlight -> startSpotlightStreams()
-            is TvScreen.Fullscreen -> sessions[screen.cameraId]?.start(VideoQuality.Q_2K)
-            is TvScreen.Ptz -> sessions[screen.cameraId]?.start(VideoQuality.Q_2K)
+            is TvScreen.Fullscreen -> {
+                NavigationAndQualityPolicy.planEnterFullscreen(screen.cameraId, sessions.keys.toList())
+                    .forEach(::executeCameraAction)
+            }
+            is TvScreen.Ptz -> {
+                NavigationAndQualityPolicy.planEnterFullscreen(screen.cameraId, sessions.keys.toList())
+                    .forEach(::executeCameraAction)
+            }
             else -> Unit
         }
 
@@ -333,6 +402,7 @@ class MiCameraViewModel(
     fun onBackFromQrLogin() {
         cancelQrFlow()
         _uiState.update { it.copy(screen = TvScreen.Welcome, qrState = QrUiState()) }
+        MicamTrace.logScreen("QrLogin", "Welcome", "back_qr_to_welcome")
     }
 
     fun attachCameraSurface(cameraId: String, surface: Surface?) {
@@ -351,34 +421,46 @@ class MiCameraViewModel(
     }
 
     fun openFullscreen(cameraId: String) {
-        _uiState.update { it.copy(screen = TvScreen.Fullscreen(cameraId), utilityMenuOpen = false) }
-        // Immediately stop secondary hidden camera to prevent camera heating & save bandwidth.
-        sessions.forEach { (id, session) ->
-            if (id != cameraId) {
-                session.stopStreaming(sendStopCommand = true)
-            } else {
-                session.start(VideoQuality.Q_2K)
-            }
+        val startNs = System.nanoTime()
+        val from = screenLabel(_uiState.value.screen)
+        MicamTrace.section("ui.switch_fullscreen") {
+            _uiState.update { it.copy(screen = TvScreen.Fullscreen(cameraId), utilityMenuOpen = false) }
+            // Stop and release secondary hidden camera FIRST, THEN upgrade active camera to 2K.
+            NavigationAndQualityPolicy.planEnterFullscreen(cameraId, sessions.keys.toList())
+                .forEach(::executeCameraAction)
         }
+        val durMs = (System.nanoTime() - startNs) / 1_000_000L
+        MicamTrace.logScreen(from, "Fullscreen", "open_fullscreen", durMs)
     }
 
     fun returnToSpotlight() {
-        val currentCamId = (_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId
-            ?: (_uiState.value.screen as? TvScreen.Ptz)?.cameraId
-        currentCamId?.let { sessions[it]?.setMuted(true) }
+        val startNs = System.nanoTime()
+        val fromScreen = _uiState.value.screen
+        val from = screenLabel(fromScreen)
+        val currentCamId = (fromScreen as? TvScreen.Fullscreen)?.cameraId
+            ?: (fromScreen as? TvScreen.Ptz)?.cameraId
         pendingPipCameraId = null
         pendingEnterPipOnResume = false
-        _uiState.update { it.copy(screen = TvScreen.Spotlight, suppressControlsForDirectPip = false) }
-        startSpotlightStreams()
+        MicamTrace.section("ui.switch_spotlight") {
+            _uiState.update { it.copy(screen = TvScreen.Spotlight, suppressControlsForDirectPip = false) }
+            // FIRST downgrade active camera to 360p (and mute/release audio), THEN reconnect secondary at 360p.
+            val visibleIds = _uiState.value.cameras.map { it.did }
+            NavigationAndQualityPolicy.planReturnToSpotlight(currentCamId, visibleIds)
+                .forEach(::executeCameraAction)
+        }
+        val durMs = (System.nanoTime() - startNs) / 1_000_000L
+        MicamTrace.logScreen(from, "Spotlight", "back_fullscreen_to_spotlight", durMs)
     }
 
     fun enterPtzMode(cameraId: String) {
         sessions[cameraId]?.setMuted(true)
         _uiState.update { it.copy(screen = TvScreen.Ptz(cameraId)) }
+        MicamTrace.logScreen("Fullscreen", "Ptz", "enter_ptz")
     }
 
     fun exitPtzMode(cameraId: String) {
         _uiState.update { it.copy(screen = TvScreen.Fullscreen(cameraId)) }
+        MicamTrace.logScreen("Ptz", "Fullscreen", "back_ptz_to_fullscreen")
     }
 
     fun toggleAudio(cameraId: String) {
@@ -393,9 +475,10 @@ class MiCameraViewModel(
     fun requestEnterPip(cameraId: String) {
         pendingPipCameraId = cameraId
         // Stop secondary cameras immediately, mute audio, force active camera to lightweight 360p.
+        MicamTrace.logScreen(screenLabel(_uiState.value.screen), "PiP", "request_pip")
         sessions.forEach { (id, session) ->
             if (id != cameraId) {
-                session.stopStreaming(sendStopCommand = true)
+                session.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder")
             } else {
                 session.forcePip360p()
             }
@@ -454,7 +537,7 @@ class MiCameraViewModel(
         vaultState = vaultState.copy(
             updaterPrefs = vaultState.updaterPrefs.copy(skippedVersionCode = manifest.versionCode),
         )
-        vaultStore.save(vaultState)
+        saveVaultAsync(vaultState)
         _uiState.update { it.copy(updateDialog = null) }
     }
 
@@ -508,8 +591,13 @@ class MiCameraViewModel(
         stateCollectorJobs.clear()
         attachedSurfaces.clear()
         pendingPipCameraId = null
-        vaultStore.clear()
+        vaultGeneration++
         vaultState = VaultState()
+        viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+            vaultMutex.withLock {
+                vaultStore.clear()
+            }
+        }
         _uiState.value = MainUiState(screen = TvScreen.Welcome)
     }
 
@@ -529,7 +617,9 @@ class MiCameraViewModel(
                 }
                 return@launch
             }
-            val bitmap = BitmapFactory.decodeByteArray(ticket.qrPngBytes, 0, ticket.qrPngBytes.size)
+            val bitmap = withContext(Dispatchers.Default) {
+                BitmapFactory.decodeByteArray(ticket.qrPngBytes, 0, ticket.qrPngBytes.size)
+            }
             if (bitmap == null) {
                 _uiState.update {
                     it.copy(
@@ -557,8 +647,9 @@ class MiCameraViewModel(
                 is QrPollResult.Authenticated -> {
                     qrCountdownJob?.cancel()
                     vaultState = vaultState.copy(session = poll.session)
-                    vaultStore.save(vaultState)
+                    saveVaultAsync(vaultState)
                     _uiState.update { it.copy(screen = TvScreen.Spotlight, qrState = QrUiState()) }
+                    MicamTrace.logScreen("QrLogin", "Spotlight", "qr_authenticated")
                     refreshCameras(poll.session)
                     maybeScheduleSilentUpdateCheck()
                 }
@@ -619,13 +710,13 @@ class MiCameraViewModel(
                 if (refreshed != null) {
                     activeSession = refreshed
                     vaultState = vaultState.copy(session = refreshed)
-                    vaultStore.save(vaultState)
+                    saveVaultAsync(vaultState)
                     camResult = cloudApi.fetchCameras(activeSession)
                 } else {
                     val msg = authErr.message?.takeIf { it.isNotBlank() }
                         ?: "Re-login required. Sign out and sign in again."
                     vaultState = vaultState.copy(session = null)
-                    vaultStore.save(vaultState)
+                    saveVaultAsync(vaultState)
                     _uiState.update {
                         it.copy(
                             isRefreshingCameras = false,
@@ -661,7 +752,7 @@ class MiCameraViewModel(
             }
 
             vaultState = vaultState.copy(cameras = merged)
-            vaultStore.save(vaultState)
+            saveVaultAsync(vaultState)
             rebuildSessions(merged)
             _uiState.update { ui ->
                 val activeCamId = (ui.screen as? TvScreen.Fullscreen)?.cameraId
@@ -686,9 +777,9 @@ class MiCameraViewModel(
     }
 
     private fun ensureSessionsCreated(cameras: List<CameraRecord>) {
-        cameras.forEach { cam ->
+        cameras.forEachIndexed { index, cam ->
             if (!sessions.containsKey(cam.did)) {
-                createSessionForCamera(cam)
+                createSessionForCamera(cam, index)
             }
         }
     }
@@ -699,17 +790,19 @@ class MiCameraViewModel(
             stateCollectorJobs.remove(oldId)?.cancel()
             sessions.remove(oldId)?.release()
         }
-        cameras.forEach { cam ->
+        cameras.forEachIndexed { index, cam ->
             stateCollectorJobs.remove(cam.did)?.cancel()
             sessions.remove(cam.did)?.release()
-            createSessionForCamera(cam)
+            createSessionForCamera(cam, index)
         }
     }
 
-    private fun createSessionForCamera(cam: CameraRecord) {
+    private fun createSessionForCamera(cam: CameraRecord, index: Int) {
         val session = CameraStreamSession(
             camera = cam,
+            camLabel = "cam$index",
             onAuthRejected = { did ->
+                if (stoppedByHotkey) return@CameraStreamSession
                 val s = vaultState.session ?: return@CameraStreamSession
                 refreshCameras(s, forceTicketRefreshForDid = did)
             },
@@ -719,7 +812,11 @@ class MiCameraViewModel(
         stateCollectorJobs[cam.did] = viewModelScope.launch {
             session.state.collect { streamState ->
                 _uiState.update { ui ->
-                    ui.copy(streamStates = ui.streamStates + (cam.did to streamState))
+                    if (ui.streamStates[cam.did] == streamState) {
+                        ui
+                    } else {
+                        ui.copy(streamStates = ui.streamStates + (cam.did to streamState))
+                    }
                 }
             }
         }
@@ -727,14 +824,15 @@ class MiCameraViewModel(
 
     private fun startSpotlightStreams() {
         val cams = _uiState.value.cameras
-        // Both visible cameras start 2K-first per policy.
-        cams.take(2).forEach { cam ->
-            sessions[cam.did]?.start(VideoQuality.Q_2K)
+        MicamTrace.section("ui.switch_spotlight") {
+            // Dual-camera Spotlight is strictly capped at 360p (never 2K).
+            NavigationAndQualityPolicy.planSpotlight(cams.map { it.did })
+                .forEach(::executeCameraAction)
         }
     }
 
     private fun stopAllStreams(sendStopCommand: Boolean) {
-        sessions.values.forEach { it.stopStreaming(sendStopCommand) }
+        sessions.values.forEach { it.stopStreaming(sendStopCommand, reason = "stop_all") }
     }
 
     private fun maybeScheduleSilentUpdateCheck() {
@@ -763,7 +861,7 @@ class MiCameraViewModel(
                         cachedEtag = result.etag,
                     ),
                 )
-                vaultStore.save(vaultState)
+                saveVaultAsync(vaultState)
                 _uiState.update {
                     it.copy(
                         updateDialog = UpdateDialogState(result.manifest),
@@ -778,7 +876,7 @@ class MiCameraViewModel(
                         cachedEtag = result.etag,
                     ),
                 )
-                vaultStore.save(vaultState)
+                saveVaultAsync(vaultState)
                 if (manual) {
                     _uiState.update {
                         it.copy(
@@ -801,7 +899,7 @@ class MiCameraViewModel(
         stopAllStreams(sendStopCommand = true)
         sessions.values.forEach { it.release() }
         sessions.clear()
-        HotkeyController.clearProcessStopCallback()
+        HotkeyController.clearProcessStopCallback(owner = this)
         super.onCleared()
     }
 

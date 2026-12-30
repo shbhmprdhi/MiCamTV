@@ -11,6 +11,7 @@ import com.example.protocol.miss.PtzDirection
 import com.example.protocol.miss.PtzRateLimiter
 import com.example.protocol.miss.VideoQuality
 import com.example.security.LogSanitizer
+import com.example.security.MicamTrace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,19 +39,22 @@ data class CameraStreamUiState(
     val cameraId: String,
     val name: String,
     val status: StreamStatus = StreamStatus.IDLE,
-    val activeQuality: VideoQuality = VideoQuality.Q_2K,
+    val activeQuality: VideoQuality = VideoQuality.Q_360P,
     val isMuted: Boolean = true,
     val lastPtzPulse: PtzDirection? = null,
 )
 
 /**
  * Manages one Xiaomi MJSXJ18CM camera's local-LAN CS2 transport, MISS crypto auth,
- * 2K-first HEVC decoder ladder (auto-fallback to 360p + 15s upgrade cooldown),
- * lazy Opus audio (muted by default), anti-overheat 3s transition guard,
- * 8s zero-video watchdog, and PTZ 350ms rate limiter.
+ * quality policy (strictly 360p in dual-camera Spotlight and PiP; 2K only in single-camera
+ * Fullscreen with auto-fallback to 360p + 15s retry cooldown), lazy Opus audio,
+ * anti-overheat 3s transition guard, 8s zero-video watchdog, and PTZ 350ms rate limiter.
+ *
+ * All socket I/O, Opus start/release, and MediaCodec work stay strictly off the main thread.
  */
 class CameraStreamSession(
     val camera: CameraRecord,
+    val camLabel: String,
     private val ptzLimiter: PtzRateLimiter = PtzRateLimiter(),
     private val onAuthRejected: (String) -> Unit,
 ) {
@@ -62,19 +66,35 @@ class CameraStreamSession(
 
     private val opusPlayer = OpusAudioPlayer()
     private val decoder = HevcDecoderLadder(
-        cameraId = camera.did,
+        camLabel = camLabel,
         onFirstFrameRendered = { renderedQuality ->
-            _state.value = _state.value.copy(
-                status = StreamStatus.LIVE,
-                activeQuality = renderedQuality,
+            emitState(
+                _state.value.copy(
+                    status = StreamStatus.LIVE,
+                    activeQuality = renderedQuality,
+                ),
             )
-            if (renderedQuality == VideoQuality.Q_360P && !pipForced360p) {
+            MicamTrace.logQuality(
+                camLabel = camLabel,
+                requested = currentQuality.label,
+                actual = renderedQuality.label,
+                txCmd = "rx_video",
+                reason = "first_frame",
+            )
+            if (renderedQuality == VideoQuality.Q_360P && allow2KUpgrade && !pipForced360p) {
                 scheduleUpgradeBackTo2K()
             }
         },
         onQualityStalled = { stalledQuality ->
             if (stalledQuality == VideoQuality.Q_2K) {
-                switchQuality(VideoQuality.Q_360P)
+                MicamTrace.logQuality(
+                    camLabel = camLabel,
+                    requested = VideoQuality.Q_2K.label,
+                    actual = VideoQuality.Q_360P.label,
+                    txCmd = "0x102",
+                    reason = "hw_stall_fallback",
+                )
+                switchQuality(VideoQuality.Q_360P, reason = "hw_stall_fallback")
             } else {
                 triggerReconnect()
             }
@@ -96,7 +116,10 @@ class CameraStreamSession(
     private var pipForced360p = false
 
     @Volatile
-    private var currentQuality = VideoQuality.Q_2K
+    private var allow2KUpgrade = false
+
+    @Volatile
+    private var currentQuality = VideoQuality.Q_360P
 
     @Volatile
     private var lastQualitySwitchAtMs = 0L
@@ -113,23 +136,69 @@ class CameraStreamSession(
         decoder.attachSurface(surface)
     }
 
-    fun start(preferredQuality: VideoQuality = VideoQuality.Q_2K) {
-        currentQuality = preferredQuality
+    /**
+     * Spotlight dual-camera policy: strictly 360p (`videoquality=1, enableaudio=0`) with
+     * zero automatic 2K upgrade so two 2K streams never contend on 32-bit TV hardware.
+     */
+    fun startSpotlight360p() {
         pipForced360p = false
-        if (connectJob?.isActive == true && authed) {
-            if (_state.value.activeQuality != preferredQuality) {
-                switchQuality(preferredQuality)
+        allow2KUpgrade = false
+        upgradeJob?.cancel()
+        setMuted(true)
+        if (connectJob?.isActive == true || (authed && transport?.isConnected == true)) {
+            if (currentQuality != VideoQuality.Q_360P || _state.value.activeQuality != VideoQuality.Q_360P) {
+                switchQuality(VideoQuality.Q_360P, reason = "spotlight_cap", bypassGuard = true)
             }
             return
         }
-        connectAndStream(preferredQuality)
+        currentQuality = VideoQuality.Q_360P
+        MicamTrace.logQuality(camLabel, "360p", "pending", "0x102", "spotlight_cap")
+        connectAndStream(VideoQuality.Q_360P)
+    }
+
+    /**
+     * Exiting Fullscreen back to Spotlight: downgrade active camera to 360p and release audio
+     * BEFORE reconnecting the secondary camera at 360p.
+     */
+    fun downgradeToSpotlight360p() {
+        pipForced360p = false
+        allow2KUpgrade = false
+        upgradeJob?.cancel()
+        setMuted(true)
+        if (authed && transport?.isConnected == true) {
+            switchQuality(VideoQuality.Q_360P, reason = "return_spotlight_downgrade", bypassGuard = true)
+        } else {
+            currentQuality = VideoQuality.Q_360P
+            decoder.setTargetQuality(VideoQuality.Q_360P)
+            emitState(_state.value.copy(activeQuality = VideoQuality.Q_360P))
+            connectAndStream(VideoQuality.Q_360P)
+        }
+    }
+
+    /**
+     * Single-camera Fullscreen policy: enables 2K (`videoquality=3`) with automatic HW stall
+     * fallback to 360p and 15s retry cooldown only while in Fullscreen.
+     */
+    fun startFullscreen2K() {
+        pipForced360p = false
+        allow2KUpgrade = true
+        if (connectJob?.isActive == true || (authed && transport?.isConnected == true)) {
+            if (currentQuality != VideoQuality.Q_2K || _state.value.activeQuality != VideoQuality.Q_2K) {
+                switchQuality(VideoQuality.Q_2K, reason = "fullscreen_upgrade", bypassGuard = true)
+            }
+            return
+        }
+        currentQuality = VideoQuality.Q_2K
+        MicamTrace.logQuality(camLabel, "2K", "pending", "0x102", "fullscreen_upgrade")
+        connectAndStream(VideoQuality.Q_2K)
     }
 
     fun forcePip360p() {
         pipForced360p = true
+        allow2KUpgrade = false
         upgradeJob?.cancel()
         setMuted(true)
-        switchQuality(VideoQuality.Q_360P)
+        switchQuality(VideoQuality.Q_360P, reason = "pip_360p", bypassGuard = true)
     }
 
     /**
@@ -138,53 +207,64 @@ class CameraStreamSession(
      */
     fun startPip360pOnly() {
         pipForced360p = true
+        allow2KUpgrade = false
         upgradeJob?.cancel()
         currentQuality = VideoQuality.Q_360P
         setMuted(true)
         if (connectJob?.isActive == true || (authed && transport?.isConnected == true)) {
             if (_state.value.activeQuality != VideoQuality.Q_360P) {
-                switchQuality(VideoQuality.Q_360P)
+                switchQuality(VideoQuality.Q_360P, reason = "pip_360p", bypassGuard = true)
             }
             return
         }
+        MicamTrace.logQuality(camLabel, "360p", "pending", "0x102", "pip_360p")
         connectAndStream(VideoQuality.Q_360P)
     }
 
     fun exitPipTo2K() {
         pipForced360p = false
-        switchQuality(VideoQuality.Q_2K)
+        allow2KUpgrade = true
+        switchQuality(VideoQuality.Q_2K, reason = "fullscreen_upgrade", bypassGuard = true)
     }
 
-    fun switchQuality(target: VideoQuality) {
+    fun switchQuality(
+        target: VideoQuality,
+        reason: String = "manual",
+        bypassGuard: Boolean = false,
+    ) {
         val now = System.currentTimeMillis()
-        // Anti-overheat rule: enforce clean replacement and avoid overlapping transitions > 3s
-        if (currentQuality == target && now - lastQualitySwitchAtMs < TRANSITION_GUARD_MS) return
+        // Anti-overheat rule: avoid overlapping duplicate transitions within 3s
+        if (!bypassGuard && currentQuality == target && now - lastQualitySwitchAtMs < TRANSITION_GUARD_MS) return
+        if (target == VideoQuality.Q_2K && (!allow2KUpgrade || pipForced360p)) return
         lastQualitySwitchAtMs = now
         currentQuality = target
         decoder.setTargetQuality(target)
-        _state.value = _state.value.copy(activeQuality = target)
+        emitState(_state.value.copy(activeQuality = target))
+        MicamTrace.logQuality(camLabel, target.label, "switching", "0x102", reason)
 
         val tx = transport
         val key = sessionKey
         if (tx != null && tx.isConnected && key != null && authed) {
             scope.launch {
-                val startJson = MissProtocol.buildVideoStartJson(target).toByteArray(Charsets.UTF_8)
-                val sealed = MissProtocol.seal(MissProtocol.CMD_VIDEO_START, key, startJson)
-                tx.sendMissCommand(MissProtocol.CMD_VIDEO_START, sealed)
-                lastVideoFrameAtMs.set(System.currentTimeMillis())
+                MicamTrace.section("miss.tx_102") {
+                    val startJson = MissProtocol.buildVideoStartJson(target).toByteArray(Charsets.UTF_8)
+                    val sealed = MissProtocol.seal(MissProtocol.CMD_VIDEO_START, key, startJson)
+                    tx.sendMissCommand(MissProtocol.CMD_VIDEO_START, sealed)
+                    lastVideoFrameAtMs.set(System.currentTimeMillis())
+                }
             }
         }
     }
 
     fun setMuted(muted: Boolean) {
         if (_state.value.isMuted == muted && opusPlayer.isActive == !muted) return
-        _state.value = _state.value.copy(isMuted = muted)
+        emitState(_state.value.copy(isMuted = muted))
         val tx = transport
         val key = sessionKey
         if (muted) {
-            opusPlayer.stopAndRelease()
-            if (tx != null && tx.isConnected && key != null && authed) {
-                scope.launch {
+            scope.launch {
+                opusPlayer.stopAndRelease()
+                if (tx != null && tx.isConnected && key != null && authed) {
                     val sealed = MissProtocol.seal(
                         MissProtocol.CMD_AUDIO_STOP,
                         key,
@@ -194,9 +274,9 @@ class CameraStreamSession(
                 }
             }
         } else {
-            opusPlayer.start()
-            if (tx != null && tx.isConnected && key != null && authed) {
-                scope.launch {
+            scope.launch {
+                opusPlayer.start()
+                if (tx != null && tx.isConnected && key != null && authed) {
                     val sealed = MissProtocol.seal(
                         MissProtocol.CMD_AUDIO_START,
                         key,
@@ -215,10 +295,10 @@ class CameraStreamSession(
         if (!ptzLimiter.tryAcquire(camera.did)) return
 
         ptzPulseJob?.cancel()
-        _state.value = _state.value.copy(lastPtzPulse = direction)
+        emitState(_state.value.copy(lastPtzPulse = direction))
         ptzPulseJob = scope.launch {
             delay(320L)
-            _state.value = _state.value.copy(lastPtzPulse = null)
+            emitState(_state.value.copy(lastPtzPulse = null))
         }
 
         scope.launch {
@@ -232,66 +312,79 @@ class CameraStreamSession(
         }
     }
 
-    fun stopStreaming(sendStopCommand: Boolean = true) {
+    /**
+     * Non-blocking teardown: cancels coroutines, schedules MediaCodec & Opus release off the main
+     * thread, and sends TX 0x103/0x105 + bounded socket close on a daemon thread.
+     */
+    fun stopStreaming(sendStopCommand: Boolean = true, reason: String = "stop") {
         connectJob?.cancel()
         watchdogJob?.cancel()
         upgradeJob?.cancel()
         ptzPulseJob?.cancel()
         authed = false
-        opusPlayer.stopAndRelease()
         decoder.stopCodec()
         val tx = transport
         transport = null
         val keyCopy = sessionKey?.copyOf()
-        if (tx != null) {
-            if (sendStopCommand && tx.isConnected && keyCopy != null) {
-                Thread({
+        val hadAudio = opusPlayer.isActive
+        MicamTrace.logQuality(camLabel, "none", "stopped", "0x103", reason)
+        if (tx != null || hadAudio) {
+            Thread({
+                MicamTrace.section("miss.tx_103") {
                     try {
-                        runCatching {
-                            val stopAudio = MissProtocol.seal(
-                                MissProtocol.CMD_AUDIO_STOP,
-                                keyCopy,
-                                MissProtocol.buildEmptyJson().toByteArray(Charsets.UTF_8),
-                            )
-                            tx.sendMissCommand(MissProtocol.CMD_AUDIO_STOP, stopAudio)
-                            val stopVideo = MissProtocol.seal(
-                                MissProtocol.CMD_VIDEO_STOP,
-                                keyCopy,
-                                MissProtocol.buildEmptyJson().toByteArray(Charsets.UTF_8),
-                            )
-                            tx.sendMissCommand(MissProtocol.CMD_VIDEO_STOP, stopVideo)
+                        opusPlayer.stopAndRelease()
+                        if (tx != null && sendStopCommand && tx.isConnected && keyCopy != null) {
+                            runCatching {
+                                if (hadAudio) {
+                                    val stopAudio = MissProtocol.seal(
+                                        MissProtocol.CMD_AUDIO_STOP,
+                                        keyCopy,
+                                        MissProtocol.buildEmptyJson().toByteArray(Charsets.UTF_8),
+                                    )
+                                    tx.sendMissCommand(MissProtocol.CMD_AUDIO_STOP, stopAudio)
+                                }
+                                val stopVideo = MissProtocol.seal(
+                                    MissProtocol.CMD_VIDEO_STOP,
+                                    keyCopy,
+                                    MissProtocol.buildEmptyJson().toByteArray(Charsets.UTF_8),
+                                )
+                                tx.sendMissCommand(MissProtocol.CMD_VIDEO_STOP, stopVideo)
+                            }
                         }
                     } finally {
-                        keyCopy.fill(0)
-                        runCatching { tx.close() }
+                        keyCopy?.fill(0)
+                        runCatching { tx?.close() }
                     }
-                }, "cs2-stop-${camera.did.takeLast(4)}").apply {
-                    isDaemon = true
-                    start()
                 }
-            } else {
-                keyCopy?.fill(0)
-                runCatching { tx.close() }
+            }, "cs2-stop-$camLabel").apply {
+                isDaemon = true
+                start()
             }
         } else {
             keyCopy?.fill(0)
         }
-        _state.value = _state.value.copy(status = StreamStatus.IDLE, isMuted = true, lastPtzPulse = null)
+        emitState(_state.value.copy(status = StreamStatus.IDLE, isMuted = true, lastPtzPulse = null))
     }
 
     fun release() {
-        stopStreaming(sendStopCommand = true)
+        stopStreaming(sendStopCommand = true, reason = "release")
         decoder.release()
         sessionKey?.fill(0)
         sessionKey = null
         scope.cancel()
     }
 
+    private fun emitState(next: CameraStreamUiState) {
+        if (_state.value != next) {
+            _state.value = next
+        }
+    }
+
     private fun connectAndStream(targetQuality: VideoQuality) {
         val ticket = camera.ticket
         val key = sessionKey
         if (ticket == null || key == null) {
-            _state.value = _state.value.copy(status = StreamStatus.AUTH_EXPIRED)
+            emitState(_state.value.copy(status = StreamStatus.AUTH_EXPIRED))
             onAuthRejected(camera.did)
             return
         }
@@ -299,9 +392,11 @@ class CameraStreamSession(
         connectJob?.cancel()
         watchdogJob?.cancel()
         connectJob = scope.launch {
-            _state.value = _state.value.copy(
-                status = if (watchdogRetried.get()) StreamStatus.RECONNECTING else StreamStatus.CONNECTING,
-                activeQuality = targetQuality,
+            emitState(
+                _state.value.copy(
+                    status = if (watchdogRetried.get()) StreamStatus.RECONNECTING else StreamStatus.CONNECTING,
+                    activeQuality = targetQuality,
+                ),
             )
             runCatching { transport?.close() }
             val tx = Cs2LanTransport(
@@ -321,21 +416,23 @@ class CameraStreamSession(
                     authed = false
                     Log.d(TAG, LogSanitizer.sanitize("Stream disconnected: $reason"))
                     if (_state.value.status != StreamStatus.IDLE) {
-                        _state.value = _state.value.copy(status = StreamStatus.RECONNECTING)
+                        emitState(_state.value.copy(status = StreamStatus.RECONNECTING))
                     }
                 }
             })
 
             if (!connected) {
-                _state.value = _state.value.copy(status = StreamStatus.OFFLINE)
+                emitState(_state.value.copy(status = StreamStatus.OFFLINE))
                 return@launch
             }
 
             // Send MISS 0x100 auth handshake
-            val authJson = MissProtocol.buildAuthReqJson(ticket.clientPublicKeyHex, ticket.signHex)
-                .toByteArray(Charsets.UTF_8)
-            val sealedAuth = MissProtocol.seal(MissProtocol.CMD_AUTH_REQ, key, authJson)
-            tx.sendMissCommand(MissProtocol.CMD_AUTH_REQ, sealedAuth)
+            MicamTrace.section("miss.auth") {
+                val authJson = MissProtocol.buildAuthReqJson(ticket.clientPublicKeyHex, ticket.signHex)
+                    .toByteArray(Charsets.UTF_8)
+                val sealedAuth = MissProtocol.seal(MissProtocol.CMD_AUTH_REQ, key, authJson)
+                tx.sendMissCommand(MissProtocol.CMD_AUTH_REQ, sealedAuth)
+            }
             startZeroVideoWatchdog()
         }
     }
@@ -358,13 +455,15 @@ class CameraStreamSession(
                             authed = true
                             lastVideoFrameAtMs.set(System.currentTimeMillis())
                             decoder.setTargetQuality(currentQuality)
-                            val startJson = MissProtocol.buildVideoStartJson(currentQuality)
-                                .toByteArray(Charsets.UTF_8)
-                            val sealed = MissProtocol.seal(MissProtocol.CMD_VIDEO_START, key, startJson)
-                            tx.sendMissCommand(MissProtocol.CMD_VIDEO_START, sealed)
+                            MicamTrace.section("miss.tx_102") {
+                                val startJson = MissProtocol.buildVideoStartJson(currentQuality)
+                                    .toByteArray(Charsets.UTF_8)
+                                val sealed = MissProtocol.seal(MissProtocol.CMD_VIDEO_START, key, startJson)
+                                tx.sendMissCommand(MissProtocol.CMD_VIDEO_START, sealed)
+                            }
                         } else {
                             authed = false
-                            _state.value = _state.value.copy(status = StreamStatus.AUTH_EXPIRED)
+                            emitState(_state.value.copy(status = StreamStatus.AUTH_EXPIRED))
                             onAuthRejected(camera.did)
                         }
                     }
@@ -393,8 +492,6 @@ class CameraStreamSession(
 
     private fun parseMediaPayload(raw: ByteArray): MediaPayload? {
         if (raw.isEmpty()) return null
-        // MISS media frames often begin with a 16-byte header (codec/len/flags/timestamp)
-        // or carry raw Annex-B directly starting with 00 00 00 01 / 00 00 01.
         if (raw.size >= 4 && raw[0].toInt() == 0 && raw[1].toInt() == 0 &&
             (raw[2].toInt() == 1 || (raw[2].toInt() == 0 && raw[3].toInt() == 1))
         ) {
@@ -426,7 +523,7 @@ class CameraStreamSession(
                         Log.w(TAG, "Zero-video watchdog triggered (8s); reconnecting locally once")
                         connectAndStream(currentQuality)
                     } else {
-                        _state.value = _state.value.copy(status = StreamStatus.RECONNECTING)
+                        emitState(_state.value.copy(status = StreamStatus.RECONNECTING))
                     }
                     break
                 }
@@ -438,8 +535,8 @@ class CameraStreamSession(
         upgradeJob?.cancel()
         upgradeJob = scope.launch {
             delay(UPGRADE_COOLDOWN_MS)
-            if (!pipForced360p && _state.value.status == StreamStatus.LIVE && currentQuality == VideoQuality.Q_360P) {
-                switchQuality(VideoQuality.Q_2K)
+            if (allow2KUpgrade && !pipForced360p && _state.value.status == StreamStatus.LIVE && currentQuality == VideoQuality.Q_360P) {
+                switchQuality(VideoQuality.Q_2K, reason = "fullscreen_upgrade")
             }
         }
     }

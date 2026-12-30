@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.security.MicamTrace
 import com.example.ui.QrUiState
 import com.example.ui.theme.FrostedCardBg
 import com.example.ui.theme.GoogleTvFocusBlue
@@ -71,7 +72,12 @@ fun QrLoginScreen(
     onRefreshClick: () -> Unit,
     onBack: () -> Unit,
 ) {
-    BackHandler { onBack() }
+    BackHandler {
+        val t0 = System.nanoTime()
+        MicamTrace.section("ui.back") { onBack() }
+        val durMs = (System.nanoTime() - t0) / 1_000_000L
+        MicamTrace.logBack("QrLogin", "KEYCODE_BACK", consumed = true, durationMs = durMs)
+    }
 
     val refreshFocus = remember { FocusRequester() }
     var refreshFocused by remember { mutableStateOf(false) }

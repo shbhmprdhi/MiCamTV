@@ -88,4 +88,124 @@ class HotkeyActionMapperTest {
         assertNull(HotkeyActionMapper.resolveCameraTargetIndex(emptyList(), PipCameraTarget.GROUND))
         assertNull(HotkeyActionMapper.resolveCameraTargetIndex(emptyList(), PipCameraTarget.MAIN))
     }
+
+    @Test
+    fun stopAll_clearsPendingActionClosesActivityAndAppTasksAndLogsReport() {
+        val coordinator = com.example.hotkey.HotkeyCoordinator()
+        val activity = Any()
+        val vm = Any()
+        var stopCount = 0
+        var closeCount = 0
+        var tasksCallCount = 0
+        val logs = mutableListOf<String>()
+
+        coordinator.registerProcessStopCallback(vm) { stopCount++ }
+        coordinator.attachActivity(
+            owner = activity,
+            inPip = true,
+            onAction = {},
+            onCloseUi = { closeCount++ },
+        )
+        coordinator.updateActivityVisibility(owner = activity, visibleOrPip = true, inPip = true)
+        coordinator.setPendingAction(HotkeyAction.PIP_GROUND)
+
+        val report = coordinator.executeStopAll(
+            runOnMain = { it() },
+            finishAppTasks = {
+                tasksCallCount++
+                2
+            },
+            logger = { logs.add(it) },
+        )
+
+        assertNull(coordinator.pendingAction)
+        assertTrue(report.hadActivity)
+        assertTrue(report.inPip)
+        assertEquals(2, report.tasksFound)
+        assertTrue(report.teardownExecuted)
+        assertEquals(1, stopCount)
+        assertEquals(1, closeCount)
+        assertEquals(1, tasksCallCount)
+        assertFalse(coordinator.isActivityInPip)
+        assertEquals(listOf("STOP_ALL: hadActivity=true inPip=true tasksFound=2"), logs)
+    }
+
+    @Test
+    fun stopAll_avoidsDuplicateTeardownAndRearmsOnNextSession() {
+        val coordinator = com.example.hotkey.HotkeyCoordinator()
+        val activity = Any()
+        val vm = Any()
+        var stopCount = 0
+        var closeCount = 0
+
+        coordinator.registerProcessStopCallback(vm) { stopCount++ }
+        coordinator.attachActivity(activity, inPip = false, onAction = {}, onCloseUi = { closeCount++ })
+        coordinator.updateActivityVisibility(activity, visibleOrPip = true, inPip = false)
+
+        val first = coordinator.executeStopAll(runOnMain = { it() }, finishAppTasks = { 1 }, logger = {})
+        val second = coordinator.executeStopAll(runOnMain = { it() }, finishAppTasks = { 0 }, logger = {})
+
+        assertTrue(first.teardownExecuted)
+        assertFalse(second.teardownExecuted)
+        assertEquals(1, stopCount)
+
+        // Next non-stop action (e.g. Blue/Green/Yellow) re-arms teardown for the new session.
+        coordinator.setPendingAction(HotkeyAction.OPEN_SPOTLIGHT)
+        val third = coordinator.executeStopAll(runOnMain = { it() }, finishAppTasks = { 1 }, logger = {})
+        assertTrue(third.teardownExecuted)
+        assertEquals(2, stopCount)
+    }
+
+    @Test
+    fun stopAll_handlesMissingActivityCallbackSafely() {
+        val coordinator = com.example.hotkey.HotkeyCoordinator()
+        val vm = Any()
+        var stopCount = 0
+        val logs = mutableListOf<String>()
+
+        coordinator.registerProcessStopCallback(vm) { stopCount++ }
+        coordinator.setPendingAction(HotkeyAction.PIP_MAIN)
+
+        val report = coordinator.executeStopAll(
+            runOnMain = { it() },
+            finishAppTasks = { 1 },
+            logger = { logs.add(it) },
+        )
+
+        assertNull(coordinator.pendingAction)
+        assertFalse(report.hadActivity)
+        assertFalse(report.inPip)
+        assertEquals(1, report.tasksFound)
+        assertTrue(report.teardownExecuted)
+        assertEquals(1, stopCount)
+        assertEquals(listOf("STOP_ALL: hadActivity=false inPip=false tasksFound=1"), logs)
+    }
+
+    @Test
+    fun detachAndClear_respectOwnerIdentity() {
+        val coordinator = com.example.hotkey.HotkeyCoordinator()
+        val oldActivity = Any()
+        val newActivity = Any()
+        val oldVm = Any()
+        val newVm = Any()
+        var newClosed = 0
+        var newStopped = 0
+
+        coordinator.attachActivity(oldActivity, inPip = false, onAction = {}, onCloseUi = {})
+        coordinator.attachActivity(newActivity, inPip = true, onAction = {}, onCloseUi = { newClosed++ })
+        coordinator.registerProcessStopCallback(oldVm) {}
+        coordinator.registerProcessStopCallback(newVm) { newStopped++ }
+
+        assertFalse(coordinator.detachActivity(oldActivity))
+        assertFalse(coordinator.clearProcessStopCallback(oldVm))
+
+        val report = coordinator.executeStopAll(runOnMain = { it() }, finishAppTasks = { 1 }, logger = {})
+        assertTrue(report.hadActivity)
+        assertTrue(report.inPip)
+        assertEquals(1, newClosed)
+        assertEquals(1, newStopped)
+
+        assertTrue(coordinator.detachActivity(newActivity))
+        assertTrue(coordinator.clearProcessStopCallback(newVm))
+    }
 }

@@ -9,20 +9,24 @@ import android.util.Log
 import android.view.Surface
 import com.example.protocol.miss.VideoQuality
 import com.example.security.LogSanitizer
+import com.example.security.MicamTrace
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Single-threaded HandlerThread HEVC decoder actor per camera.
  * Implements HW-first selection, SW fallback (c2.android.hevc.decoder),
  * canonical 4-byte Annex-B normalization, strict IDR_QUEUE gate,
- * and per-frame SPS resolution gating.
+ * per-frame SPS resolution gating, aggressive frame shedding on backlog,
+ * and ADB-gated 5s Perfetto/logcat telemetry (never updates Compose per frame).
  */
 class HevcDecoderLadder(
-    private val cameraId: String,
+    private val camLabel: String,
     private val onFirstFrameRendered: (VideoQuality) -> Unit,
     private val onQualityStalled: (VideoQuality) -> Unit,
 ) {
-    private val thread = HandlerThread("hevc-$cameraId").apply { start() }
+    private val thread = HandlerThread("hevc-$camLabel").apply { start() }
     private val handler = Handler(thread.looper)
 
     @Volatile
@@ -32,10 +36,16 @@ class HevcDecoderLadder(
     private var activeCodec: MediaCodec? = null
 
     @Volatile
+    private var activeCodecName: String = "none"
+
+    @Volatile
+    private var activeCodecIsHw: Boolean = true
+
+    @Volatile
     private var usingSoftwareFallback = false
 
     @Volatile
-    private var currentQuality: VideoQuality = VideoQuality.Q_2K
+    private var currentQuality: VideoQuality = VideoQuality.Q_360P
 
     @Volatile
     private var configuredDims: VideoDimensions? = null
@@ -47,9 +57,19 @@ class HevcDecoderLadder(
     private var released = false
 
     private val queuedFrames = AtomicInteger(0)
+    private val pendingResync = AtomicBoolean(false)
+
+    // Perf counters (read/logged at most once per 5s when MiCamTrace is VERBOSE)
+    private val droppedBacklogFrames = AtomicLong(0L)
+    private val idrWaitDrops = AtomicLong(0L)
+    private var perfWindowStartMs: Long = 0L
+    private var decodedInWindow: Long = 0L
+    private var decodeSamplesInWindow: Long = 0L
+    private var decodeTimeSumUs: Long = 0L
+    private var decodeTimeMaxUs: Long = 0L
 
     private val idrGate = IdrGateStateMachine(
-        VideoDimensions(VideoQuality.Q_2K.targetWidth, VideoQuality.Q_2K.targetHeight),
+        VideoDimensions(VideoQuality.Q_360P.targetWidth, VideoQuality.Q_360P.targetHeight),
     )
     private var firstFrameReported = false
 
@@ -70,12 +90,15 @@ class HevcDecoderLadder(
     fun setTargetQuality(quality: VideoQuality) {
         handler.post {
             if (released) return@post
-            currentQuality = quality
-            firstFrameReported = false
-            lastRenderedAtMs = 0L
-            usingSoftwareFallback = false
-            idrGate.reset(VideoDimensions(quality.targetWidth, quality.targetHeight))
-            releaseCodecInternal()
+            MicamTrace.section("hevc.reconfig") {
+                currentQuality = quality
+                firstFrameReported = false
+                lastRenderedAtMs = 0L
+                usingSoftwareFallback = false
+                idrGate.reset(VideoDimensions(quality.targetWidth, quality.targetHeight))
+                releaseCodecInternal()
+                resetPerfWindow(System.currentTimeMillis())
+            }
         }
     }
 
@@ -86,16 +109,24 @@ class HevcDecoderLadder(
             lastRenderedAtMs = 0L
             idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
             releaseCodecInternal()
+            resetPerfWindow(System.currentTimeMillis())
         }
     }
 
     fun submitFrame(rawAnnexB: ByteArray, ptsUs: Long) {
         if (released || rawAnnexB.isEmpty()) return
         if (queuedFrames.get() >= MAX_QUEUED_FRAMES) {
-            // Backpressure guard for weak 32-bit TVs: drop excess frames and re-sync on next IDR.
-            handler.post {
-                if (!released) {
-                    idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
+            droppedBacklogFrames.incrementAndGet()
+            // Schedule IDR resync ONCE instead of flooding the actor queue with reset runnables.
+            if (pendingResync.compareAndSet(false, true)) {
+                handler.post {
+                    try {
+                        if (!released) {
+                            idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
+                        }
+                    } finally {
+                        pendingResync.set(false)
+                    }
                 }
             }
             return
@@ -121,6 +152,8 @@ class HevcDecoderLadder(
         if (decision == IdrGateStateMachine.Decision.DROP_AWAITING_IDR ||
             decision == IdrGateStateMachine.Decision.DROP_WRONG_RESOLUTION
         ) {
+            idrWaitDrops.incrementAndGet()
+            maybeEmitPerfHeartbeat(System.currentTimeMillis())
             return
         }
 
@@ -136,7 +169,10 @@ class HevcDecoderLadder(
         } ?: VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight)
 
         if (activeCodec == null || (csd0 != null && configuredDims != spsDims)) {
-            if (csd0 == null) return
+            if (csd0 == null) {
+                idrWaitDrops.incrementAndGet()
+                return
+            }
             val ok = configureCodec(surface, spsDims, csd0, preferHardware = !usingSoftwareFallback)
             if (!ok) {
                 if (!usingSoftwareFallback) {
@@ -153,25 +189,29 @@ class HevcDecoderLadder(
         }
 
         val codec = activeCodec ?: return
+        val opStartNs = System.nanoTime()
         try {
-            val inIdx = codec.dequeueInputBuffer(INPUT_TIMEOUT_US)
-            if (inIdx >= 0) {
-                val buf = codec.getInputBuffer(inIdx) ?: return
-                buf.clear()
-                if (annexB.size <= buf.remaining()) {
-                    buf.put(annexB)
-                    val flags = if (decision == IdrGateStateMachine.Decision.QUEUE_OK_KEYFRAME) {
-                        MediaCodec.BUFFER_FLAG_KEY_FRAME
-                    } else {
-                        0
-                    }
-                    codec.queueInputBuffer(inIdx, 0, annexB.size, ptsUs, flags)
-                    if (decision == IdrGateStateMachine.Decision.QUEUE_OK_KEYFRAME) {
-                        idrGate.markKeyframeQueuedOk()
+            MicamTrace.section("hevc.queue") {
+                val inIdx = codec.dequeueInputBuffer(INPUT_TIMEOUT_US)
+                if (inIdx >= 0) {
+                    val buf = codec.getInputBuffer(inIdx) ?: return@section
+                    buf.clear()
+                    if (annexB.size <= buf.remaining()) {
+                        buf.put(annexB)
+                        val flags = if (decision == IdrGateStateMachine.Decision.QUEUE_OK_KEYFRAME) {
+                            MediaCodec.BUFFER_FLAG_KEY_FRAME
+                        } else {
+                            0
+                        }
+                        codec.queueInputBuffer(inIdx, 0, annexB.size, ptsUs, flags)
+                        if (decision == IdrGateStateMachine.Decision.QUEUE_OK_KEYFRAME) {
+                            idrGate.markKeyframeQueuedOk()
+                        }
                     }
                 }
             }
             drainOutputs(codec)
+            recordDecodeTiming((System.nanoTime() - opStartNs) / 1000L)
         } catch (e: MediaCodec.CodecException) {
             Log.w(TAG, LogSanitizer.sanitize("HEVC CodecException (${e.errorCode})"))
             handleDecodeFailure()
@@ -179,23 +219,29 @@ class HevcDecoderLadder(
             Log.w(TAG, LogSanitizer.sanitize("HEVC decode error: ${e.javaClass.simpleName}"))
             handleDecodeFailure()
         }
+        maybeEmitPerfHeartbeat(System.currentTimeMillis())
     }
 
     private fun drainOutputs(codec: MediaCodec) {
         val info = MediaCodec.BufferInfo()
         var renderedAny = false
-        while (!released) {
-            val outIdx = codec.dequeueOutputBuffer(info, 0L)
-            if (outIdx >= 0) {
-                codec.releaseOutputBuffer(outIdx, true)
-                renderedAny = true
-            } else {
-                break
+        var outCount = 0L
+        MicamTrace.section("hevc.output") {
+            while (!released) {
+                val outIdx = codec.dequeueOutputBuffer(info, 0L)
+                if (outIdx >= 0) {
+                    codec.releaseOutputBuffer(outIdx, true)
+                    renderedAny = true
+                    outCount++
+                } else {
+                    break
+                }
             }
         }
         val now = System.currentTimeMillis()
         if (renderedAny) {
             lastRenderedAtMs = now
+            decodedInWindow += outCount
             if (!firstFrameReported) {
                 firstFrameReported = true
                 onFirstFrameRendered(currentQuality)
@@ -220,9 +266,9 @@ class HevcDecoderLadder(
         dims: VideoDimensions,
         csd0: ByteArray,
         preferHardware: Boolean,
-    ): Boolean {
+    ): Boolean = MicamTrace.section("hevc.config") {
         releaseCodecInternal()
-        return try {
+        try {
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, dims.width, dims.height).apply {
                 setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(csd0))
                 setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, maxOf(dims.width * dims.height / 2, 256 * 1024))
@@ -235,9 +281,21 @@ class HevcDecoderLadder(
             }
             codec.configure(format, surface, null, 0)
             codec.start()
+            val resolvedName = runCatching { codec.name }.getOrDefault(codecName ?: "unknown")
+            val isHw = isHardwareCodecName(resolvedName)
             activeCodec = codec
+            activeCodecName = resolvedName
+            activeCodecIsHw = isHw
             configuredDims = dims
             lastRenderedAtMs = System.currentTimeMillis()
+            if (perfWindowStartMs == 0L) resetPerfWindow(lastRenderedAtMs)
+            MicamTrace.logQuality(
+                camLabel = camLabel,
+                requested = currentQuality.label,
+                actual = "${dims.width}x${dims.height}",
+                txCmd = "codec",
+                reason = if (isHw) "hw_configured" else "sw_fallback",
+            )
             true
         } catch (e: Exception) {
             Log.w(TAG, LogSanitizer.sanitize("HEVC configure failed (hw=$preferHardware): ${e.javaClass.simpleName}"))
@@ -253,28 +311,75 @@ class HevcDecoderLadder(
         }
         if (!preferHardware) {
             val sw = candidates.firstOrNull { info ->
-                val lower = info.name.lowercase()
-                lower == "c2.android.hevc.decoder"
+                info.name.equals("c2.android.hevc.decoder", ignoreCase = true)
             } ?: candidates.firstOrNull { info ->
-                val lower = info.name.lowercase()
-                lower.startsWith("c2.android.") || lower.startsWith("omx.google.")
+                !isHardwareCodecName(info.name)
             }
             return sw?.name
         }
-        val hw = candidates.firstOrNull { info ->
-            val lower = info.name.lowercase()
-            !lower.startsWith("c2.android.") && !lower.startsWith("omx.google.")
-        }
+        val hw = candidates.firstOrNull { info -> isHardwareCodecName(info.name) }
         return hw?.name ?: candidates.firstOrNull()?.name
     }
 
+    private fun isHardwareCodecName(name: String): Boolean {
+        val lower = name.lowercase()
+        return !lower.startsWith("c2.android.") && !lower.startsWith("omx.google.")
+    }
+
     private fun releaseCodecInternal() {
-        runCatching {
-            activeCodec?.stop()
-            activeCodec?.release()
+        val codec = activeCodec ?: return
+        MicamTrace.section("hevc.release") {
+            activeCodec = null
+            activeCodecName = "none"
+            configuredDims = null
+            runCatching { codec.stop() }
+            runCatching { codec.release() }
         }
-        activeCodec = null
-        configuredDims = null
+    }
+
+    private fun recordDecodeTiming(elapsedUs: Long) {
+        decodeSamplesInWindow++
+        decodeTimeSumUs += elapsedUs
+        if (elapsedUs > decodeTimeMaxUs) decodeTimeMaxUs = elapsedUs
+    }
+
+    private fun resetPerfWindow(nowMs: Long) {
+        perfWindowStartMs = nowMs
+        decodedInWindow = 0L
+        decodeSamplesInWindow = 0L
+        decodeTimeSumUs = 0L
+        decodeTimeMaxUs = 0L
+    }
+
+    private fun maybeEmitPerfHeartbeat(nowMs: Long) {
+        if (!MicamTrace.isVerbose()) return
+        if (perfWindowStartMs == 0L) {
+            resetPerfWindow(nowMs)
+            return
+        }
+        val elapsedMs = nowMs - perfWindowStartMs
+        if (elapsedMs < PERF_HEARTBEAT_MS) return
+
+        val fps = if (elapsedMs > 0L) (decodedInWindow * 1000f) / elapsedMs.toFloat() else 0f
+        val avgMs = if (decodeSamplesInWindow > 0L) {
+            (decodeTimeSumUs.toFloat() / decodeSamplesInWindow.toFloat()) / 1000f
+        } else {
+            0f
+        }
+        val maxMs = decodeTimeMaxUs.toFloat() / 1000f
+        MicamTrace.logPerf(
+            camLabel = camLabel,
+            resolution = currentQuality.label,
+            codecName = activeCodecName,
+            isHw = activeCodecIsHw,
+            fps = fps,
+            droppedFrames = droppedBacklogFrames.getAndSet(0L),
+            idrDrops = idrWaitDrops.getAndSet(0L),
+            avgMs = avgMs,
+            maxMs = maxMs,
+            queueDepth = queuedFrames.get(),
+        )
+        resetPerfWindow(nowMs)
     }
 
     fun release() {
@@ -290,6 +395,7 @@ class HevcDecoderLadder(
         private const val TAG = "HevcDecoderLadder"
         private const val INPUT_TIMEOUT_US = 8_000L
         private const val STALL_TIMEOUT_MS = 2_500L
-        private const val MAX_QUEUED_FRAMES = 16
+        private const val MAX_QUEUED_FRAMES = 8
+        private const val PERF_HEARTBEAT_MS = 5_000L
     }
 }
