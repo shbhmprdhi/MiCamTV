@@ -53,12 +53,12 @@ jobs:
             echo "Signing secrets not configured; skipping signed release publish."
           fi
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         if: steps.secrets_check.outputs.ready == 'true'
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: '17'
+          distribution: 'temurin'
+          java-version: '21'
 
       - name: Set up Gradle
         if: steps.secrets_check.outputs.ready == 'true'
