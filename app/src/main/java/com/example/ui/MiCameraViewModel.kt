@@ -19,6 +19,7 @@ import com.example.hotkey.HotkeyAction
 import com.example.hotkey.HotkeyActionMapper
 import com.example.hotkey.HotkeyController
 import com.example.hotkey.PipCameraTarget
+import com.example.media.AuthRefreshCoordinator
 import com.example.media.CameraStreamSession
 import com.example.media.CameraStreamUiState
 import com.example.protocol.miss.PtzDirection
@@ -119,6 +120,9 @@ class MiCameraViewModel(
     private val stateCollectorJobs = ConcurrentHashMap<String, Job>()
     private val attachedSurfaces = ConcurrentHashMap<String, Surface>()
 
+    private val authRefreshCoordinator = AuthRefreshCoordinator()
+    private var refreshJob: Job? = null
+
     private val vaultMutex = Mutex()
     @Volatile
     private var vaultGeneration: Long = 0L
@@ -162,20 +166,20 @@ class MiCameraViewModel(
         }
     }
 
-    private fun executeCameraAction(action: CameraAction) {
+    private fun executeCameraAction(action: CameraAction, site: String = "policy") {
         val session = sessions[action.cameraId] ?: return
         when (action.type) {
             CameraAction.Type.STOP_AND_RELEASE -> {
-                session.stopStreaming(sendStopCommand = true, reason = action.reason)
+                session.stopStreaming(sendStopCommand = true, reason = action.reason, site = site)
             }
             CameraAction.Type.START_SPOTLIGHT_360P -> {
-                session.startSpotlight360p()
+                session.startSpotlight360p(site = site)
             }
             CameraAction.Type.DOWNGRADE_SPOTLIGHT_360P -> {
-                session.downgradeToSpotlight360p()
+                session.downgradeToSpotlight360p(site = site)
             }
             CameraAction.Type.SWITCH_FULLSCREEN_2K -> {
-                session.startFullscreen2K()
+                session.startFullscreen2K(site = site)
             }
         }
     }
@@ -193,7 +197,7 @@ class MiCameraViewModel(
                 pendingPipCameraId = null
                 isSwitchingPipCamera = false
                 cancelQrFlow()
-                stopAllStreams(sendStopCommand = true)
+                stopAllStreams(sendStopCommand = true, site = "hotkey_red")
                 return false
             }
 
@@ -219,9 +223,9 @@ class MiCameraViewModel(
                 }
                 MicamTrace.logScreen(from, "Spotlight", "hotkey_blue")
                 if (vaultState.cameras.isEmpty()) {
-                    refreshCameras(session)
+                    refreshCameras(session, manual = false)
                 } else {
-                    startSpotlightStreams()
+                    startSpotlightStreams(site = "hotkey_blue")
                 }
                 return false
             }
@@ -258,7 +262,7 @@ class MiCameraViewModel(
         val sameCamAlreadyPip = currentlyInPip &&
             (_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId == targetCam.did
         if (sameCamAlreadyPip) {
-            sessions[targetCam.did]?.startPip360pOnly()
+            sessions[targetCam.did]?.startPip360pOnly(site = "hotkey_pip")
             return false
         }
 
@@ -282,9 +286,9 @@ class MiCameraViewModel(
         MicamTrace.logScreen(screenLabel(_uiState.value.screen), "Fullscreen", "hotkey_pip")
         sessions.forEach { (id, camSession) ->
             if (id != targetCam.did) {
-                camSession.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder")
+                camSession.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder", site = "hotkey_pip")
             } else {
-                camSession.startPip360pOnly()
+                camSession.startPip360pOnly(site = "hotkey_pip")
             }
         }
 
@@ -315,9 +319,9 @@ class MiCameraViewModel(
                 ?: (screen as? TvScreen.Ptz)?.cameraId
             _uiState.update { it.copy(isInPipMode = false, suppressControlsForDirectPip = false) }
             if (activeId != null && (screen is TvScreen.Fullscreen || screen is TvScreen.Ptz)) {
-                sessions[activeId]?.exitPipTo2K()
+                sessions[activeId]?.exitPipTo2K(site = "onStart")
             } else if (screen == TvScreen.Spotlight) {
-                startSpotlightStreams()
+                startSpotlightStreams(site = "onStart")
             }
             return
         }
@@ -329,29 +333,29 @@ class MiCameraViewModel(
             // Cold-start / direct-PiP launch: keep ONLY the target camera at 360p muted.
             sessions.forEach { (id, camSession) ->
                 if (id == directPipId) {
-                    camSession.startPip360pOnly()
+                    camSession.startPip360pOnly(site = "onStart")
                 } else {
-                    camSession.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder")
+                    camSession.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder", site = "onStart")
                 }
             }
             return
         }
 
         when (val screen = _uiState.value.screen) {
-            TvScreen.Spotlight -> startSpotlightStreams()
+            TvScreen.Spotlight -> startSpotlightStreams(site = "onStart")
             is TvScreen.Fullscreen -> {
                 NavigationAndQualityPolicy.planEnterFullscreen(screen.cameraId, sessions.keys.toList())
-                    .forEach(::executeCameraAction)
+                    .forEach { executeCameraAction(it, site = "onStart") }
             }
             is TvScreen.Ptz -> {
                 NavigationAndQualityPolicy.planEnterFullscreen(screen.cameraId, sessions.keys.toList())
-                    .forEach(::executeCameraAction)
+                    .forEach { executeCameraAction(it, site = "onStart") }
             }
             else -> Unit
         }
 
         if (vaultState.cameras.isEmpty()) {
-            refreshCameras(session)
+            refreshCameras(session, manual = false)
         }
         maybeScheduleSilentUpdateCheck()
     }
@@ -366,7 +370,7 @@ class MiCameraViewModel(
             }
         }
         // Aggressive anti-heat & zero background session cleanup
-        stopAllStreams(sendStopCommand = true)
+        stopAllStreams(sendStopCommand = true, site = "onStop")
     }
 
     fun onPictureInPictureChanged(inPip: Boolean) {
@@ -384,7 +388,7 @@ class MiCameraViewModel(
                 ?: _uiState.value.primaryCamera?.did
             val screen = _uiState.value.screen
             if (activeId != null && (screen is TvScreen.Fullscreen || screen is TvScreen.Ptz)) {
-                sessions[activeId]?.exitPipTo2K()
+                sessions[activeId]?.exitPipTo2K(site = "pip_exit")
             }
             pendingPipCameraId = null
         }
@@ -427,7 +431,7 @@ class MiCameraViewModel(
             _uiState.update { it.copy(screen = TvScreen.Fullscreen(cameraId), utilityMenuOpen = false) }
             // Stop and release secondary hidden camera FIRST, THEN upgrade active camera to 2K.
             NavigationAndQualityPolicy.planEnterFullscreen(cameraId, sessions.keys.toList())
-                .forEach(::executeCameraAction)
+                .forEach { executeCameraAction(it, site = "open_fullscreen") }
         }
         val durMs = (System.nanoTime() - startNs) / 1_000_000L
         MicamTrace.logScreen(from, "Fullscreen", "open_fullscreen", durMs)
@@ -446,7 +450,7 @@ class MiCameraViewModel(
             // FIRST downgrade active camera to 360p (and mute/release audio), THEN reconnect secondary at 360p.
             val visibleIds = _uiState.value.cameras.map { it.did }
             NavigationAndQualityPolicy.planReturnToSpotlight(currentCamId, visibleIds)
-                .forEach(::executeCameraAction)
+                .forEach { executeCameraAction(it, site = "return_spotlight") }
         }
         val durMs = (System.nanoTime() - startNs) / 1_000_000L
         MicamTrace.logScreen(from, "Spotlight", "back_fullscreen_to_spotlight", durMs)
@@ -478,9 +482,9 @@ class MiCameraViewModel(
         MicamTrace.logScreen(screenLabel(_uiState.value.screen), "PiP", "request_pip")
         sessions.forEach { (id, session) ->
             if (id != cameraId) {
-                session.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder")
+                session.stopStreaming(sendStopCommand = true, reason = "pip_free_decoder", site = "request_pip")
             } else {
-                session.forcePip360p()
+                session.forcePip360p(site = "request_pip")
             }
         }
         _effects.tryEmit(MainEffect.EnterPictureInPicture)
@@ -519,7 +523,7 @@ class MiCameraViewModel(
     fun refreshCamerasManual() {
         _uiState.update { it.copy(utilityMenuOpen = false) }
         val session = vaultState.session ?: return
-        refreshCameras(session)
+        refreshCameras(session, manual = true)
     }
 
     fun checkUpdatesManual() {
@@ -584,8 +588,11 @@ class MiCameraViewModel(
 
     fun signOut() {
         cancelQrFlow()
-        stopAllStreams(sendStopCommand = true)
-        sessions.values.forEach { it.release() }
+        refreshJob?.cancel()
+        refreshJob = null
+        authRefreshCoordinator.reset()
+        stopAllStreams(sendStopCommand = true, site = "sign_out")
+        sessions.values.forEach { it.release(site = "sign_out") }
         sessions.clear()
         stateCollectorJobs.values.forEach { it.cancel() }
         stateCollectorJobs.clear()
@@ -699,79 +706,103 @@ class MiCameraViewModel(
         qrCountdownJob = null
     }
 
-    private fun refreshCameras(session: XiaomiSession, forceTicketRefreshForDid: String? = null) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshingCameras = true) }
-            var activeSession = session
-            var camResult = cloudApi.fetchCameras(activeSession)
-            val authErr = camResult.exceptionOrNull()
-            if (authErr is CloudAuthExpiredException) {
-                val refreshed = qrAuthClient.refreshServiceToken(activeSession)
-                if (refreshed != null) {
-                    activeSession = refreshed
-                    vaultState = vaultState.copy(session = refreshed)
-                    saveVaultAsync(vaultState)
-                    camResult = cloudApi.fetchCameras(activeSession)
-                } else {
-                    val msg = authErr.message?.takeIf { it.isNotBlank() }
-                        ?: "Re-login required. Sign out and sign in again."
-                    vaultState = vaultState.copy(session = null)
-                    saveVaultAsync(vaultState)
+    private fun refreshCameras(
+        session: XiaomiSession,
+        forceTicketRefreshForDid: String? = null,
+        manual: Boolean = false,
+    ) {
+        if (!authRefreshCoordinator.tryBegin(forceTicketRefreshForDid, manual = manual)) {
+            return
+        }
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            var gotValidTicket = false
+            try {
+                _uiState.update { it.copy(isRefreshingCameras = true) }
+                var activeSession = session
+                var camResult = cloudApi.fetchCameras(activeSession)
+                val authErr = camResult.exceptionOrNull()
+                if (authErr is CloudAuthExpiredException) {
+                    val refreshed = qrAuthClient.refreshServiceToken(activeSession)
+                    if (refreshed != null) {
+                        activeSession = refreshed
+                        vaultState = vaultState.copy(session = refreshed)
+                        saveVaultAsync(vaultState)
+                        camResult = cloudApi.fetchCameras(activeSession)
+                    } else {
+                        val msg = authErr.message?.takeIf { it.isNotBlank() }
+                            ?: "Re-login required. Sign out and sign in again."
+                        vaultState = vaultState.copy(session = null)
+                        saveVaultAsync(vaultState)
+                        _uiState.update {
+                            it.copy(
+                                isRefreshingCameras = false,
+                                cameraLoadError = msg,
+                                toastMessage = msg,
+                            )
+                        }
+                        return@launch
+                    }
+                }
+
+                val fetched = camResult.getOrElse { err ->
                     _uiState.update {
                         it.copy(
                             isRefreshingCameras = false,
-                            cameraLoadError = msg,
-                            toastMessage = msg,
+                            cameraLoadError = err.message ?: "Unable to load cameras from Xiaomi Cloud",
                         )
                     }
                     return@launch
                 }
-            }
+                val existingByDid = vaultState.cameras.associateBy { it.did }
+                val merged = fetched.map { cam ->
+                    val prevTicket = existingByDid[cam.did]?.ticket
+                    val needsTicket = prevTicket == null ||
+                        prevTicket.needsRefresh() ||
+                        cam.did == forceTicketRefreshForDid
+                    val ticket = if (needsTicket) {
+                        cloudApi.fetchMissTicket(activeSession, cam.did).getOrNull() ?: prevTicket
+                    } else {
+                        prevTicket
+                    }
+                    cam.copy(ticket = ticket)
+                }
 
-            val fetched = camResult.getOrElse { err ->
-                _uiState.update {
-                    it.copy(
+                gotValidTicket = if (forceTicketRefreshForDid != null) {
+                    val updated = merged.firstOrNull { it.did == forceTicketRefreshForDid }
+                    val prev = existingByDid[forceTicketRefreshForDid]?.ticket
+                    val next = updated?.ticket
+                    next != null && next.sessionKeyHex.length == 64 && next != prev
+                } else {
+                    merged.any { it.ticket != null && it.ticket.sessionKeyHex.length == 64 }
+                }
+
+                vaultState = vaultState.copy(cameras = merged)
+                saveVaultAsync(vaultState)
+                val changedAny = reconcileSessions(merged)
+                _uiState.update { ui ->
+                    val activeCamId = (ui.screen as? TvScreen.Fullscreen)?.cameraId
+                        ?: (ui.screen as? TvScreen.Ptz)?.cameraId
+                    val nextScreen = if (activeCamId != null && merged.none { it.did == activeCamId }) {
+                        TvScreen.Spotlight
+                    } else {
+                        ui.screen
+                    }
+                    val safePrimaryIdx = if (merged.isEmpty()) 0 else ui.primaryCameraIndex.coerceIn(0, minOf(merged.size, 2) - 1)
+                    ui.copy(
+                        screen = nextScreen,
+                        cameras = merged,
+                        primaryCameraIndex = safePrimaryIdx,
                         isRefreshingCameras = false,
-                        cameraLoadError = err.message ?: "Unable to load cameras from Xiaomi Cloud",
+                        cameraLoadError = null,
                     )
                 }
-                return@launch
-            }
-            val existingByDid = vaultState.cameras.associateBy { it.did }
-            val merged = fetched.map { cam ->
-                val prevTicket = existingByDid[cam.did]?.ticket
-                val needsTicket = prevTicket == null ||
-                    prevTicket.needsRefresh() ||
-                    cam.did == forceTicketRefreshForDid
-                val ticket = if (needsTicket) {
-                    cloudApi.fetchMissTicket(activeSession, cam.did).getOrNull() ?: prevTicket
-                } else {
-                    prevTicket
+                if (_uiState.value.screen == TvScreen.Spotlight && (changedAny || manual)) {
+                    startSpotlightStreams(site = "refresh")
                 }
-                cam.copy(ticket = ticket)
-            }
-
-            vaultState = vaultState.copy(cameras = merged)
-            saveVaultAsync(vaultState)
-            rebuildSessions(merged)
-            _uiState.update { ui ->
-                val activeCamId = (ui.screen as? TvScreen.Fullscreen)?.cameraId
-                    ?: (ui.screen as? TvScreen.Ptz)?.cameraId
-                val nextScreen = if (activeCamId != null && merged.none { it.did == activeCamId }) {
-                    TvScreen.Spotlight
-                } else {
-                    ui.screen
-                }
-                ui.copy(
-                    screen = nextScreen,
-                    cameras = merged,
-                    primaryCameraIndex = 0,
-                    isRefreshingCameras = false,
-                    cameraLoadError = null,
-                )
-            }
-            if (_uiState.value.screen == TvScreen.Spotlight) {
-                startSpotlightStreams()
+            } finally {
+                authRefreshCoordinator.finish(forceTicketRefreshForDid, successWithValidTicket = gotValidTicket)
+                refreshJob = null
             }
         }
     }
@@ -784,17 +815,34 @@ class MiCameraViewModel(
         }
     }
 
-    private fun rebuildSessions(cameras: List<CameraRecord>) {
+    /**
+     * Non-destructive session reconciliation: keeps existing sessions running when their
+     * ticket and local IP have not changed, preventing `release (0x103) <-> start (0x102)` loops.
+     */
+    private fun reconcileSessions(cameras: List<CameraRecord>): Boolean {
+        var changed = false
         val validDids = cameras.map { it.did }.toSet()
         sessions.keys.toList().filter { it !in validDids }.forEach { oldId ->
             stateCollectorJobs.remove(oldId)?.cancel()
-            sessions.remove(oldId)?.release()
+            sessions.remove(oldId)?.release(site = "refresh_removed")
+            changed = true
         }
         cameras.forEachIndexed { index, cam ->
-            stateCollectorJobs.remove(cam.did)?.cancel()
-            sessions.remove(cam.did)?.release()
+            val existing = sessions[cam.did]
+            if (existing != null &&
+                existing.camera.ticket == cam.ticket &&
+                existing.camera.localIp == cam.localIp
+            ) {
+                return@forEachIndexed
+            }
+            if (existing != null) {
+                stateCollectorJobs.remove(cam.did)?.cancel()
+                sessions.remove(cam.did)?.release(site = "refresh_ticket")
+            }
             createSessionForCamera(cam, index)
+            changed = true
         }
+        return changed
     }
 
     private fun createSessionForCamera(cam: CameraRecord, index: Int) {
@@ -804,7 +852,7 @@ class MiCameraViewModel(
             onAuthRejected = { did ->
                 if (stoppedByHotkey) return@CameraStreamSession
                 val s = vaultState.session ?: return@CameraStreamSession
-                refreshCameras(s, forceTicketRefreshForDid = did)
+                refreshCameras(s, forceTicketRefreshForDid = did, manual = false)
             },
         )
         sessions[cam.did] = session
@@ -822,17 +870,17 @@ class MiCameraViewModel(
         }
     }
 
-    private fun startSpotlightStreams() {
+    private fun startSpotlightStreams(site: String = "policy") {
         val cams = _uiState.value.cameras
         MicamTrace.section("ui.switch_spotlight") {
             // Dual-camera Spotlight is strictly capped at 360p (never 2K).
             NavigationAndQualityPolicy.planSpotlight(cams.map { it.did })
-                .forEach(::executeCameraAction)
+                .forEach { executeCameraAction(it, site = site) }
         }
     }
 
-    private fun stopAllStreams(sendStopCommand: Boolean) {
-        sessions.values.forEach { it.stopStreaming(sendStopCommand, reason = "stop_all") }
+    private fun stopAllStreams(sendStopCommand: Boolean, site: String = "policy") {
+        sessions.values.forEach { it.stopStreaming(sendStopCommand, reason = "stop_all", site = site) }
     }
 
     private fun maybeScheduleSilentUpdateCheck() {
@@ -896,8 +944,10 @@ class MiCameraViewModel(
 
     override fun onCleared() {
         cancelQrFlow()
-        stopAllStreams(sendStopCommand = true)
-        sessions.values.forEach { it.release() }
+        refreshJob?.cancel()
+        refreshJob = null
+        stopAllStreams(sendStopCommand = true, site = "onCleared")
+        sessions.values.forEach { it.release(site = "onCleared") }
         sessions.clear()
         HotkeyController.clearProcessStopCallback(owner = this)
         super.onCleared()

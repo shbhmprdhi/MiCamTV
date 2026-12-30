@@ -4,6 +4,7 @@ import android.os.Debug
 import android.os.Trace
 import android.util.Log
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Lightweight ADB-controlled verbose logging and Perfetto (`android.os.Trace`) helper.
@@ -19,6 +20,14 @@ import java.util.Locale
 object MicamTrace {
     const val TAG = "MiCamTrace"
     private const val MAX_SECTION_CHARS = 127
+    private const val QUALITY_DEDUPE_WINDOW_MS = 1_000L
+
+    private data class QualityLogKey(
+        val signature: String,
+        val loggedAtMs: Long,
+    )
+
+    private val lastQualityLogs = ConcurrentHashMap<String, QualityLogKey>()
 
     fun isVerbose(): Boolean = runCatching {
         Log.isLoggable(TAG, Log.VERBOSE)
@@ -63,9 +72,40 @@ object MicamTrace {
         emit(formatScreenEvent(fromScreen, toScreen, reason, durationMs))
     }
 
-    fun logQuality(camLabel: String, requested: String, actual: String, txCmd: String, reason: String) {
+    fun logQuality(
+        camLabel: String,
+        requested: String,
+        actual: String,
+        txCmd: String,
+        reason: String,
+        site: String = "policy",
+    ) {
         if (!isVerbose()) return
-        emit(formatQualityEvent(camLabel, requested, actual, txCmd, reason))
+        val safeCam = sanitizeCamLabel(camLabel)
+        val sig = "$requested|$actual|$txCmd|$reason"
+        val now = System.currentTimeMillis()
+        if (!shouldEmitQualityLog(safeCam, sig, now)) return
+        emit(formatQualityEvent(safeCam, requested, actual, txCmd, reason, site))
+    }
+
+    internal fun shouldEmitQualityLog(
+        safeCam: String,
+        signature: String,
+        nowMs: Long,
+    ): Boolean {
+        val prev = lastQualityLogs[safeCam]
+        if (prev != null && prev.signature == signature && nowMs - prev.loggedAtMs < QUALITY_DEDUPE_WINDOW_MS) {
+            return false
+        }
+        if (lastQualityLogs.size > 16) {
+            lastQualityLogs.clear()
+        }
+        lastQualityLogs[safeCam] = QualityLogKey(signature, nowMs)
+        return true
+    }
+
+    internal fun resetQualityLogGuardForTest() {
+        lastQualityLogs.clear()
     }
 
     fun logPerf(
@@ -142,8 +182,9 @@ object MicamTrace {
         actual: String,
         txCmd: String,
         reason: String,
+        site: String = "policy",
     ): String = LogSanitizer.sanitize(
-        "event=quality cam=${sanitizeCamLabel(camLabel)} req=$requested actual=$actual tx=$txCmd reason=$reason",
+        "event=quality cam=${sanitizeCamLabel(camLabel)} req=$requested actual=$actual tx=$txCmd reason=$reason site=$site",
     )
 
     fun formatPerfEvent(

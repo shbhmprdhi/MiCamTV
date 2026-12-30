@@ -295,6 +295,7 @@ class HevcDecoderLadder(
                 actual = "${dims.width}x${dims.height}",
                 txCmd = "codec",
                 reason = if (isHw) "hw_configured" else "sw_fallback",
+                site = "decoder",
             )
             true
         } catch (e: Exception) {

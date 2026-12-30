@@ -64,10 +64,13 @@ class CameraStreamSession(
     )
     val state: StateFlow<CameraStreamUiState> = _state.asStateFlow()
 
+    private val guard = StreamLifecycleGuard()
+
     private val opusPlayer = OpusAudioPlayer()
     private val decoder = HevcDecoderLadder(
         camLabel = camLabel,
         onFirstFrameRendered = { renderedQuality ->
+            guard.markLive()
             emitState(
                 _state.value.copy(
                     status = StreamStatus.LIVE,
@@ -80,6 +83,7 @@ class CameraStreamSession(
                 actual = renderedQuality.label,
                 txCmd = "rx_video",
                 reason = "first_frame",
+                site = "decoder",
             )
             if (renderedQuality == VideoQuality.Q_360P && allow2KUpgrade && !pipForced360p) {
                 scheduleUpgradeBackTo2K()
@@ -93,8 +97,9 @@ class CameraStreamSession(
                     actual = VideoQuality.Q_360P.label,
                     txCmd = "0x102",
                     reason = "hw_stall_fallback",
+                    site = "decoder",
                 )
-                switchQuality(VideoQuality.Q_360P, reason = "hw_stall_fallback")
+                switchQuality(VideoQuality.Q_360P, reason = "hw_stall_fallback", site = "decoder")
             } else {
                 triggerReconnect()
             }
@@ -128,6 +133,7 @@ class CameraStreamSession(
     private val watchdogRetried = AtomicBoolean(false)
 
     private var connectJob: Job? = null
+    private var reconnectJob: Job? = null
     private var watchdogJob: Job? = null
     private var upgradeJob: Job? = null
     private var ptzPulseJob: Job? = null
@@ -136,42 +142,87 @@ class CameraStreamSession(
         decoder.attachSurface(surface)
     }
 
+    fun isRunningOrPending(): Boolean = guard.isRunningOrPending()
+
     /**
      * Spotlight dual-camera policy: strictly 360p (`videoquality=1, enableaudio=0`) with
      * zero automatic 2K upgrade so two 2K streams never contend on 32-bit TV hardware.
+     * Strictly idempotent: repeated calls with the same target while pending/connecting/live
+     * or inside backoff return immediately without emitting 0x102 or 0x103.
      */
-    fun startSpotlight360p() {
-        pipForced360p = false
-        allow2KUpgrade = false
-        upgradeJob?.cancel()
-        setMuted(true)
-        if (connectJob?.isActive == true || (authed && transport?.isConnected == true)) {
-            if (currentQuality != VideoQuality.Q_360P || _state.value.activeQuality != VideoQuality.Q_360P) {
-                switchQuality(VideoQuality.Q_360P, reason = "spotlight_cap", bypassGuard = true)
+    fun startSpotlight360p(site: String = "policy") {
+        val target = DesiredStreamTarget(
+            mode = StreamMode.SPOTLIGHT,
+            quality = VideoQuality.Q_360P,
+            audioEnabled = false,
+            active = true,
+        )
+        when (guard.requestStart(target)) {
+            StartDecision.NO_OP, StartDecision.BLOCKED_BY_BACKOFF -> return
+            StartDecision.SWITCH_QUALITY -> {
+                pipForced360p = false
+                allow2KUpgrade = false
+                upgradeJob?.cancel()
+                reconnectJob?.cancel()
+                setMuted(true)
+                switchQuality(VideoQuality.Q_360P, reason = "spotlight_cap", site = site, bypassGuard = true)
             }
-            return
+            StartDecision.START_FRESH -> {
+                pipForced360p = false
+                allow2KUpgrade = false
+                upgradeJob?.cancel()
+                reconnectJob?.cancel()
+                setMuted(true)
+                currentQuality = VideoQuality.Q_360P
+                MicamTrace.logQuality(camLabel, "360p", "pending", "0x102", "spotlight_cap", site = site)
+                connectAndStream(VideoQuality.Q_360P)
+            }
         }
-        currentQuality = VideoQuality.Q_360P
-        MicamTrace.logQuality(camLabel, "360p", "pending", "0x102", "spotlight_cap")
-        connectAndStream(VideoQuality.Q_360P)
     }
 
     /**
      * Exiting Fullscreen back to Spotlight: downgrade active camera to 360p and release audio
      * BEFORE reconnecting the secondary camera at 360p.
      */
-    fun downgradeToSpotlight360p() {
-        pipForced360p = false
-        allow2KUpgrade = false
-        upgradeJob?.cancel()
-        setMuted(true)
-        if (authed && transport?.isConnected == true) {
-            switchQuality(VideoQuality.Q_360P, reason = "return_spotlight_downgrade", bypassGuard = true)
-        } else {
-            currentQuality = VideoQuality.Q_360P
-            decoder.setTargetQuality(VideoQuality.Q_360P)
-            emitState(_state.value.copy(activeQuality = VideoQuality.Q_360P))
-            connectAndStream(VideoQuality.Q_360P)
+    fun downgradeToSpotlight360p(site: String = "policy") {
+        val target = DesiredStreamTarget(
+            mode = StreamMode.SPOTLIGHT,
+            quality = VideoQuality.Q_360P,
+            audioEnabled = false,
+            active = true,
+        )
+        when (guard.requestStart(target)) {
+            StartDecision.NO_OP, StartDecision.BLOCKED_BY_BACKOFF -> return
+            StartDecision.SWITCH_QUALITY -> {
+                pipForced360p = false
+                allow2KUpgrade = false
+                upgradeJob?.cancel()
+                reconnectJob?.cancel()
+                setMuted(true)
+                if (authed && transport?.isConnected == true) {
+                    switchQuality(VideoQuality.Q_360P, reason = "return_spotlight_downgrade", site = site, bypassGuard = true)
+                } else {
+                    currentQuality = VideoQuality.Q_360P
+                    decoder.setTargetQuality(VideoQuality.Q_360P)
+                    emitState(_state.value.copy(activeQuality = VideoQuality.Q_360P))
+                    if (connectJob?.isActive != true) {
+                        MicamTrace.logQuality(camLabel, "360p", "pending", "0x102", "return_spotlight_downgrade", site = site)
+                        connectAndStream(VideoQuality.Q_360P)
+                    }
+                }
+            }
+            StartDecision.START_FRESH -> {
+                pipForced360p = false
+                allow2KUpgrade = false
+                upgradeJob?.cancel()
+                reconnectJob?.cancel()
+                setMuted(true)
+                currentQuality = VideoQuality.Q_360P
+                decoder.setTargetQuality(VideoQuality.Q_360P)
+                emitState(_state.value.copy(activeQuality = VideoQuality.Q_360P))
+                MicamTrace.logQuality(camLabel, "360p", "pending", "0x102", "return_spotlight_downgrade", site = site)
+                connectAndStream(VideoQuality.Q_360P)
+            }
         }
     }
 
@@ -179,57 +230,98 @@ class CameraStreamSession(
      * Single-camera Fullscreen policy: enables 2K (`videoquality=3`) with automatic HW stall
      * fallback to 360p and 15s retry cooldown only while in Fullscreen.
      */
-    fun startFullscreen2K() {
-        pipForced360p = false
-        allow2KUpgrade = true
-        if (connectJob?.isActive == true || (authed && transport?.isConnected == true)) {
-            if (currentQuality != VideoQuality.Q_2K || _state.value.activeQuality != VideoQuality.Q_2K) {
-                switchQuality(VideoQuality.Q_2K, reason = "fullscreen_upgrade", bypassGuard = true)
+    fun startFullscreen2K(site: String = "policy") {
+        val target = DesiredStreamTarget(
+            mode = StreamMode.FULLSCREEN,
+            quality = VideoQuality.Q_2K,
+            audioEnabled = false,
+            active = true,
+        )
+        when (guard.requestStart(target)) {
+            StartDecision.NO_OP, StartDecision.BLOCKED_BY_BACKOFF -> return
+            StartDecision.SWITCH_QUALITY -> {
+                pipForced360p = false
+                allow2KUpgrade = true
+                reconnectJob?.cancel()
+                if (authed && transport?.isConnected == true) {
+                    switchQuality(VideoQuality.Q_2K, reason = "fullscreen_upgrade", site = site, bypassGuard = true)
+                } else {
+                    currentQuality = VideoQuality.Q_2K
+                    decoder.setTargetQuality(VideoQuality.Q_2K)
+                    emitState(_state.value.copy(activeQuality = VideoQuality.Q_2K))
+                    if (connectJob?.isActive != true) {
+                        MicamTrace.logQuality(camLabel, "2K", "pending", "0x102", "fullscreen_upgrade", site = site)
+                        connectAndStream(VideoQuality.Q_2K)
+                    }
+                }
             }
-            return
+            StartDecision.START_FRESH -> {
+                pipForced360p = false
+                allow2KUpgrade = true
+                reconnectJob?.cancel()
+                currentQuality = VideoQuality.Q_2K
+                MicamTrace.logQuality(camLabel, "2K", "pending", "0x102", "fullscreen_upgrade", site = site)
+                connectAndStream(VideoQuality.Q_2K)
+            }
         }
-        currentQuality = VideoQuality.Q_2K
-        MicamTrace.logQuality(camLabel, "2K", "pending", "0x102", "fullscreen_upgrade")
-        connectAndStream(VideoQuality.Q_2K)
     }
 
-    fun forcePip360p() {
-        pipForced360p = true
-        allow2KUpgrade = false
-        upgradeJob?.cancel()
-        setMuted(true)
-        switchQuality(VideoQuality.Q_360P, reason = "pip_360p", bypassGuard = true)
+    fun forcePip360p(site: String = "policy") {
+        startPip360pOnly(site = site)
     }
 
     /**
      * Cold-start / direct-PiP entry: dials ONLY 360p (videoquality=1, enableaudio=0)
      * without ever opening 2K first. Idempotent if already connecting or live in 360p PiP.
      */
-    fun startPip360pOnly() {
-        pipForced360p = true
-        allow2KUpgrade = false
-        upgradeJob?.cancel()
-        currentQuality = VideoQuality.Q_360P
-        setMuted(true)
-        if (connectJob?.isActive == true || (authed && transport?.isConnected == true)) {
-            if (_state.value.activeQuality != VideoQuality.Q_360P) {
-                switchQuality(VideoQuality.Q_360P, reason = "pip_360p", bypassGuard = true)
+    fun startPip360pOnly(site: String = "policy") {
+        val target = DesiredStreamTarget(
+            mode = StreamMode.PIP,
+            quality = VideoQuality.Q_360P,
+            audioEnabled = false,
+            active = true,
+        )
+        when (guard.requestStart(target)) {
+            StartDecision.NO_OP, StartDecision.BLOCKED_BY_BACKOFF -> return
+            StartDecision.SWITCH_QUALITY -> {
+                pipForced360p = true
+                allow2KUpgrade = false
+                upgradeJob?.cancel()
+                reconnectJob?.cancel()
+                setMuted(true)
+                if (authed && transport?.isConnected == true) {
+                    switchQuality(VideoQuality.Q_360P, reason = "pip_360p", site = site, bypassGuard = true)
+                } else {
+                    currentQuality = VideoQuality.Q_360P
+                    decoder.setTargetQuality(VideoQuality.Q_360P)
+                    emitState(_state.value.copy(activeQuality = VideoQuality.Q_360P))
+                    if (connectJob?.isActive != true) {
+                        MicamTrace.logQuality(camLabel, "360p", "pending", "0x102", "pip_360p", site = site)
+                        connectAndStream(VideoQuality.Q_360P)
+                    }
+                }
             }
-            return
+            StartDecision.START_FRESH -> {
+                pipForced360p = true
+                allow2KUpgrade = false
+                upgradeJob?.cancel()
+                reconnectJob?.cancel()
+                currentQuality = VideoQuality.Q_360P
+                setMuted(true)
+                MicamTrace.logQuality(camLabel, "360p", "pending", "0x102", "pip_360p", site = site)
+                connectAndStream(VideoQuality.Q_360P)
+            }
         }
-        MicamTrace.logQuality(camLabel, "360p", "pending", "0x102", "pip_360p")
-        connectAndStream(VideoQuality.Q_360P)
     }
 
-    fun exitPipTo2K() {
-        pipForced360p = false
-        allow2KUpgrade = true
-        switchQuality(VideoQuality.Q_2K, reason = "fullscreen_upgrade", bypassGuard = true)
+    fun exitPipTo2K(site: String = "policy") {
+        startFullscreen2K(site = site)
     }
 
     fun switchQuality(
         target: VideoQuality,
         reason: String = "manual",
+        site: String = "policy",
         bypassGuard: Boolean = false,
     ) {
         val now = System.currentTimeMillis()
@@ -240,7 +332,7 @@ class CameraStreamSession(
         currentQuality = target
         decoder.setTargetQuality(target)
         emitState(_state.value.copy(activeQuality = target))
-        MicamTrace.logQuality(camLabel, target.label, "switching", "0x102", reason)
+        MicamTrace.logQuality(camLabel, target.label, "switching", "0x102", reason, site = site)
 
         val tx = transport
         val key = sessionKey
@@ -316,18 +408,30 @@ class CameraStreamSession(
      * Non-blocking teardown: cancels coroutines, schedules MediaCodec & Opus release off the main
      * thread, and sends TX 0x103/0x105 + bounded socket close on a daemon thread.
      */
-    fun stopStreaming(sendStopCommand: Boolean = true, reason: String = "stop") {
+    fun stopStreaming(sendStopCommand: Boolean = true, reason: String = "stop", site: String = "policy") {
+        val hadWork = guard.desiredTarget.active ||
+            guard.isRunningOrPending() ||
+            connectJob?.isActive == true ||
+            reconnectJob?.isActive == true ||
+            transport != null ||
+            opusPlayer.isActive
+        guard.markStoppedByUser()
         connectJob?.cancel()
+        reconnectJob?.cancel()
         watchdogJob?.cancel()
         upgradeJob?.cancel()
         ptzPulseJob?.cancel()
         authed = false
+        if (!hadWork) {
+            emitState(_state.value.copy(status = StreamStatus.IDLE, isMuted = true, lastPtzPulse = null))
+            return
+        }
         decoder.stopCodec()
         val tx = transport
         transport = null
         val keyCopy = sessionKey?.copyOf()
         val hadAudio = opusPlayer.isActive
-        MicamTrace.logQuality(camLabel, "none", "stopped", "0x103", reason)
+        MicamTrace.logQuality(camLabel, "none", "stopped", "0x103", reason, site = site)
         if (tx != null || hadAudio) {
             Thread({
                 MicamTrace.section("miss.tx_103") {
@@ -366,8 +470,8 @@ class CameraStreamSession(
         emitState(_state.value.copy(status = StreamStatus.IDLE, isMuted = true, lastPtzPulse = null))
     }
 
-    fun release() {
-        stopStreaming(sendStopCommand = true, reason = "release")
+    fun release(site: String = "dispose") {
+        stopStreaming(sendStopCommand = true, reason = "release", site = site)
         decoder.release()
         sessionKey?.fill(0)
         sessionKey = null
@@ -384,6 +488,7 @@ class CameraStreamSession(
         val ticket = camera.ticket
         val key = sessionKey
         if (ticket == null || key == null) {
+            guard.markFailure(isAuthFailure = true)
             emitState(_state.value.copy(status = StreamStatus.AUTH_EXPIRED))
             onAuthRejected(camera.did)
             return
@@ -391,6 +496,7 @@ class CameraStreamSession(
 
         connectJob?.cancel()
         watchdogJob?.cancel()
+        guard.markConnecting()
         connectJob = scope.launch {
             emitState(
                 _state.value.copy(
@@ -415,14 +521,18 @@ class CameraStreamSession(
                     if (generation != tx.currentGeneration) return
                     authed = false
                     Log.d(TAG, LogSanitizer.sanitize("Stream disconnected: $reason"))
-                    if (_state.value.status != StreamStatus.IDLE) {
+                    if (guard.desiredTarget.active && _state.value.status != StreamStatus.IDLE) {
                         emitState(_state.value.copy(status = StreamStatus.RECONNECTING))
+                        scheduleReconnectWithBackoff("disconnected")
                     }
                 }
             })
 
             if (!connected) {
                 emitState(_state.value.copy(status = StreamStatus.OFFLINE))
+                if (guard.desiredTarget.active) {
+                    scheduleReconnectWithBackoff("connect_failed")
+                }
                 return@launch
             }
 
@@ -463,6 +573,7 @@ class CameraStreamSession(
                             }
                         } else {
                             authed = false
+                            guard.markFailure(isAuthFailure = true)
                             emitState(_state.value.copy(status = StreamStatus.AUTH_EXPIRED))
                             onAuthRejected(camera.did)
                         }
@@ -520,8 +631,8 @@ class CameraStreamSession(
                 val elapsed = System.currentTimeMillis() - lastVideoFrameAtMs.get()
                 if (elapsed >= ZERO_VIDEO_WATCHDOG_MS) {
                     if (watchdogRetried.compareAndSet(false, true)) {
-                        Log.w(TAG, "Zero-video watchdog triggered (8s); reconnecting locally once")
-                        connectAndStream(currentQuality)
+                        Log.w(TAG, "Zero-video watchdog triggered (8s); scheduling backoff reconnect")
+                        scheduleReconnectWithBackoff("zero_video_watchdog")
                     } else {
                         emitState(_state.value.copy(status = StreamStatus.RECONNECTING))
                     }
@@ -536,14 +647,29 @@ class CameraStreamSession(
         upgradeJob = scope.launch {
             delay(UPGRADE_COOLDOWN_MS)
             if (allow2KUpgrade && !pipForced360p && _state.value.status == StreamStatus.LIVE && currentQuality == VideoQuality.Q_360P) {
-                switchQuality(VideoQuality.Q_2K, reason = "fullscreen_upgrade")
+                switchQuality(VideoQuality.Q_2K, reason = "fullscreen_upgrade", site = "retry_2k")
+            }
+        }
+    }
+
+    private fun scheduleReconnectWithBackoff(reason: String) {
+        if (!guard.desiredTarget.active) return
+        val delayMs = guard.markFailure(isAuthFailure = false)
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            MicamTrace.logQuality(camLabel, currentQuality.label, "backoff_${delayMs}ms", "wait", reason, site = "backoff")
+            delay(delayMs)
+            if (guard.desiredTarget.active && guard.canRetryNow() &&
+                guard.requestStart(guard.desiredTarget) == StartDecision.START_FRESH
+            ) {
+                connectAndStream(currentQuality)
             }
         }
     }
 
     private fun triggerReconnect() {
         if (watchdogRetried.compareAndSet(false, true)) {
-            connectAndStream(currentQuality)
+            scheduleReconnectWithBackoff("stall_reconnect")
         }
     }
 
