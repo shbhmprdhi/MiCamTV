@@ -11,6 +11,8 @@ import com.example.security.LogSanitizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -114,19 +116,55 @@ class AppUpdater(
             return@withContext UpdateDownloadResult.NeedsInstallPermission(intent)
         }
 
+        val safeInitialUrl = validateApkDownloadUrl(manifest.apkUrl)
+            ?: return@withContext UpdateDownloadResult.Failed("Blocked untrusted update download URL")
+        if (!UpdateEvaluator.isValidSha256Hex(manifest.sha256)) {
+            return@withContext UpdateDownloadResult.Failed("Update manifest missing valid SHA-256 checksum")
+        }
+
         val partFile = File(updatesDir, "micam-${manifest.versionCode}.apk.part")
         val finalFile = File(updatesDir, "micam-${manifest.versionCode}.apk")
         runCatching { partFile.delete() }
         runCatching { finalFile.delete() }
 
+        val redirectClient = httpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+
         try {
-            val req = Request.Builder().url(manifest.apkUrl).get().build()
-            httpClient.newCall(req).execute().use { resp ->
+            var currentUrl: HttpUrl = safeInitialUrl
+            var response: okhttp3.Response? = null
+            for (hop in 0 until MAX_REDIRECT_HOPS) {
+                val req = Request.Builder().url(currentUrl).get().build()
+                val resp = redirectClient.newCall(req).execute()
+                if (resp.code in 300..399) {
+                    val nextLoc = resp.header("Location")
+                    resp.close()
+                    if (nextLoc.isNullOrBlank()) {
+                        return@withContext UpdateDownloadResult.Failed("Invalid redirect from update server")
+                    }
+                    val resolved = currentUrl.resolve(nextLoc)
+                        ?: return@withContext UpdateDownloadResult.Failed("Malformed update redirect URL")
+                    currentUrl = validateApkDownloadUrl(resolved)
+                        ?: return@withContext UpdateDownloadResult.Failed("Blocked untrusted update redirect")
+                } else {
+                    response = resp
+                    break
+                }
+            }
+            val finalResp = response
+                ?: return@withContext UpdateDownloadResult.Failed("Too many redirects from update server")
+
+            finalResp.use { resp ->
                 if (!resp.isSuccessful) {
                     return@withContext UpdateDownloadResult.Failed("Download failed (HTTP ${resp.code})")
                 }
                 val body = resp.body ?: return@withContext UpdateDownloadResult.Failed("Empty APK body")
                 val totalBytes = body.contentLength()
+                if (totalBytes > MAX_APK_BYTES) {
+                    return@withContext UpdateDownloadResult.Failed("Update APK exceeds maximum allowed size")
+                }
                 var downloaded = 0L
                 body.byteStream().use { input ->
                     FileOutputStream(partFile).use { output ->
@@ -134,8 +172,12 @@ class AppUpdater(
                         while (true) {
                             val read = input.read(buf)
                             if (read <= 0) break
-                            output.write(buf, 0, read)
                             downloaded += read
+                            if (downloaded > MAX_APK_BYTES) {
+                                partFile.delete()
+                                return@withContext UpdateDownloadResult.Failed("Update APK exceeds maximum allowed size")
+                            }
+                            output.write(buf, 0, read)
                             if (totalBytes > 0L) {
                                 onProgress((downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
                             }
@@ -177,8 +219,27 @@ class AppUpdater(
 
     companion object {
         private const val TAG = "AppUpdater"
+        private const val MAX_REDIRECT_HOPS = 5
+        private const val MAX_APK_BYTES = 100L * 1024L * 1024L
         const val MANIFEST_URL =
             "https://github.com/shbhmprdhi/MiCamTV/releases/latest/download/update-stable.json"
         const val CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
+
+        private val ALLOWED_RELEASE_ASSET_HOSTS = setOf(
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
+        )
+
+        fun validateApkDownloadUrl(rawUrl: String): HttpUrl? =
+            rawUrl.trim().toHttpUrlOrNull()?.let { validateApkDownloadUrl(it) }
+
+        fun validateApkDownloadUrl(url: HttpUrl): HttpUrl? {
+            if (!url.isHttps) return null
+            val host = url.host.lowercase()
+            val isRepoRelease = host == "github.com" &&
+                url.encodedPath.startsWith("/shbhmprdhi/MiCamTV/releases/")
+            val isAssetHost = host in ALLOWED_RELEASE_ASSET_HOSTS
+            return if (isRepoRelease || isAssetHost) url else null
+        }
     }
 }

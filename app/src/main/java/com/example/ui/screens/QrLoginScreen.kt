@@ -184,7 +184,7 @@ fun QrLoginScreen(
                                 .onFocusChanged { refreshFocused = it.isFocused }
                                 .onPreviewKeyEvent { ev ->
                                     if (ev.type == KeyEventType.KeyUp &&
-                                        (ev.key == Key.DirectionCenter || ev.key == Key.Enter)
+                                        (ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter)
                                     ) {
                                         onRefreshClick()
                                         true

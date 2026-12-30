@@ -76,14 +76,16 @@ class Cs2LanTransport(
         Log.d(TAG, "LAN interfaces detected: ${interfaces.size}")
 
         val probeResult = probeLanCamera(interfaces, gen)
-        val peerIp = probeResult?.ipBytes?.let {
+        val probeIp = probeResult?.ipBytes?.let {
             runCatching { InetAddress.getByAddress(it) as? Inet4Address }.getOrNull()
-        } ?: cachedLocalIp?.takeIf { it.isNotBlank() }?.let {
+        }?.takeIf { isPrivateLanIpv4(it) }
+        val cachedIp = cachedLocalIp?.takeIf { it.isNotBlank() }?.let {
             runCatching { InetAddress.getByName(it) as? Inet4Address }.getOrNull()
-        }
+        }?.takeIf { isPrivateLanIpv4(it) }
+        val peerIp = probeIp ?: cachedIp
 
         if (peerIp == null) {
-            Log.w(TAG, "LAN probe could not resolve camera address")
+            Log.w(TAG, "LAN probe could not resolve local camera address")
             return@withContext false
         }
 
@@ -155,7 +157,8 @@ class Cs2LanTransport(
         val searchPkt = Cs2Framing.buildLanSearchPacket()
         val targets = buildList {
             cachedLocalIp?.takeIf { it.isNotBlank() }?.let { ip ->
-                runCatching { InetAddress.getByName(ip) }.getOrNull()?.let { add(it) }
+                val addr = runCatching { InetAddress.getByName(ip) as? Inet4Address }.getOrNull()
+                if (addr != null && isPrivateLanIpv4(addr)) add(addr)
             }
             interfaces.forEach { iface ->
                 iface.broadcast?.let { add(it) }
@@ -250,7 +253,7 @@ class Cs2LanTransport(
                 while (!closed && gen == currentGeneration && !sock.isClosed) {
                     if (!readFully(input, hdr, 8)) break
                     val frameLen = Cs2Framing.readBe16(hdr, 0)
-                    if (frameLen <= 0 || frameLen > MAX_CS2_FRAME_BYTES) continue
+                    if (frameLen <= 0 || frameLen > MAX_CS2_FRAME_BYTES) break
                     val body = ByteArray(frameLen)
                     if (!readFully(input, body, frameLen)) break
                     if (gen != currentGeneration || closed) break
@@ -352,7 +355,7 @@ class Cs2LanTransport(
 
     private fun closeInternal() {
         closed = true
-        sessionGenCounter.incrementAndGet()
+        currentGeneration = sessionGenCounter.incrementAndGet()
         runCatching { tcpOut?.close() }
         runCatching { tcpSocket?.close() }
         runCatching { udpSocket?.close() }
@@ -367,6 +370,9 @@ class Cs2LanTransport(
         private const val TRIAL_DEADLINE_MS = 750
         private const val READ_TIMEOUT_MS = 4000
         private const val MAX_CS2_FRAME_BYTES = 256 * 1024
+
+        fun isPrivateLanIpv4(addr: Inet4Address): Boolean =
+            addr.isSiteLocalAddress || addr.isLinkLocalAddress
 
         /**
          * Enumerates active non-loopback IPv4 interfaces (wlan0, eth0, etc.) without

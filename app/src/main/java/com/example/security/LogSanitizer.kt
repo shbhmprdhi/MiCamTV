@@ -29,10 +29,15 @@ object LogSanitizer {
         out = keyValueSecretRegex.replace(out) { m -> "${m.groupValues[1]}=[REDACTED]" }
         out = ipv4Regex.replace(out, "[REDACTED_IP]")
         out = longSecretRegex.replace(out) { m ->
-            // Preserve short URL paths or package names without slashes
             val v = m.value
-            if (v.contains('/')) v else "[REDACTED_SECRET]"
+            val isPlainApiPath = v.startsWith('/') &&
+                !v.contains('+') &&
+                !v.contains('=') &&
+                v.matches(SAFE_API_PATH_REGEX)
+            if (isPlainApiPath) v else "[REDACTED_SECRET]"
         }
         return out
     }
+
+    private val SAFE_API_PATH_REGEX = Regex("""^/[a-z0-9/_.-]+$""")
 }

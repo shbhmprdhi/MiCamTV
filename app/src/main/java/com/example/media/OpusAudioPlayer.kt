@@ -104,7 +104,7 @@ class OpusAudioPlayer {
                             outBuf.position(info.offset)
                             outBuf.limit(info.offset + info.size)
                             outBuf.get(pcm)
-                            track.write(pcm, 0, pcm.size)
+                            track.write(pcm, 0, pcm.size, AudioTrack.WRITE_NON_BLOCKING)
                         }
                         dec.releaseOutputBuffer(outIdx, false)
                     } else {

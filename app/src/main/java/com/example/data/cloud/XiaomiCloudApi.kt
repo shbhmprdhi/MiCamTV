@@ -209,9 +209,14 @@ class XiaomiCloudApi(
             .add("data", signed.encDataB64)
             .build()
 
+        val safeUserId = sanitizeCookieValue(session.userId)
+        val safeServiceToken = sanitizeCookieValue(session.serviceToken)
+        if (safeUserId.isEmpty() || safeServiceToken.isEmpty()) {
+            throw CloudAuthExpiredException()
+        }
         val cookieHeader = buildString {
-            append("userId=").append(session.userId)
-            append("; serviceToken=").append(session.serviceToken)
+            append("userId=").append(safeUserId)
+            append("; serviceToken=").append(safeServiceToken)
             append("; locale=en_IN")
             append("; countryCode=IN")
         }
@@ -266,6 +271,14 @@ class XiaomiCloudApi(
         private const val PATH_MISS_GET_VENDOR = "/app/v2/device/miss_get_vendor"
         private const val USER_AGENT =
             "Android-14-MiCameraTV-1.0.0 APP/com.xiaomi.smarthome APPV/80000"
+
+        fun sanitizeCookieValue(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.any { it == '\r' || it == '\n' || it == ';' || it.code < 0x20 }) {
+                return ""
+            }
+            return trimmed
+        }
 
         /**
          * Xiaomi MiIO 12-byte nonce: 8 random bytes + 4-byte big-endian (epochMs / 60_000).

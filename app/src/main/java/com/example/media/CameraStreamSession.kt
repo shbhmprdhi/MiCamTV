@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -220,32 +221,52 @@ class CameraStreamSession(
         ptzPulseJob?.cancel()
         authed = false
         opusPlayer.stopAndRelease()
+        decoder.stopCodec()
         val tx = transport
-        val key = sessionKey
-        if (sendStopCommand && tx != null && tx.isConnected && key != null) {
-            runCatching {
-                val stopAudio = MissProtocol.seal(
-                    MissProtocol.CMD_AUDIO_STOP,
-                    key,
-                    MissProtocol.buildEmptyJson().toByteArray(Charsets.UTF_8),
-                )
-                tx.sendMissCommand(MissProtocol.CMD_AUDIO_STOP, stopAudio)
-                val stopVideo = MissProtocol.seal(
-                    MissProtocol.CMD_VIDEO_STOP,
-                    key,
-                    MissProtocol.buildEmptyJson().toByteArray(Charsets.UTF_8),
-                )
-                tx.sendMissCommand(MissProtocol.CMD_VIDEO_STOP, stopVideo)
-            }
-        }
-        runCatching { tx?.close() }
         transport = null
+        val keyCopy = sessionKey?.copyOf()
+        if (tx != null) {
+            if (sendStopCommand && tx.isConnected && keyCopy != null) {
+                Thread({
+                    try {
+                        runCatching {
+                            val stopAudio = MissProtocol.seal(
+                                MissProtocol.CMD_AUDIO_STOP,
+                                keyCopy,
+                                MissProtocol.buildEmptyJson().toByteArray(Charsets.UTF_8),
+                            )
+                            tx.sendMissCommand(MissProtocol.CMD_AUDIO_STOP, stopAudio)
+                            val stopVideo = MissProtocol.seal(
+                                MissProtocol.CMD_VIDEO_STOP,
+                                keyCopy,
+                                MissProtocol.buildEmptyJson().toByteArray(Charsets.UTF_8),
+                            )
+                            tx.sendMissCommand(MissProtocol.CMD_VIDEO_STOP, stopVideo)
+                        }
+                    } finally {
+                        keyCopy.fill(0)
+                        runCatching { tx.close() }
+                    }
+                }, "cs2-stop-${camera.did.takeLast(4)}").apply {
+                    isDaemon = true
+                    start()
+                }
+            } else {
+                keyCopy?.fill(0)
+                runCatching { tx.close() }
+            }
+        } else {
+            keyCopy?.fill(0)
+        }
         _state.value = _state.value.copy(status = StreamStatus.IDLE, isMuted = true, lastPtzPulse = null)
     }
 
     fun release() {
         stopStreaming(sendStopCommand = true)
         decoder.release()
+        sessionKey?.fill(0)
+        sessionKey = null
+        scope.cancel()
     }
 
     private fun connectAndStream(targetQuality: VideoQuality) {
@@ -377,8 +398,12 @@ class CameraStreamSession(
         watchdogJob = scope.launch {
             while (true) {
                 delay(1_000L)
+                val st = _state.value.status
+                if (st == StreamStatus.IDLE || st == StreamStatus.AUTH_EXPIRED || st == StreamStatus.OFFLINE) {
+                    break
+                }
                 val elapsed = System.currentTimeMillis() - lastVideoFrameAtMs.get()
-                if (elapsed >= ZERO_VIDEO_WATCHDOG_MS && _state.value.status != StreamStatus.IDLE) {
+                if (elapsed >= ZERO_VIDEO_WATCHDOG_MS) {
                     if (watchdogRetried.compareAndSet(false, true)) {
                         Log.w(TAG, "Zero-video watchdog triggered (8s); reconnecting locally once")
                         connectAndStream(currentQuality)

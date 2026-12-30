@@ -131,7 +131,9 @@ private fun TvMenuRow(
             .background(bg)
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyUp && (ev.key == Key.DirectionCenter || ev.key == Key.Enter)) {
+                if (ev.type == KeyEventType.KeyUp &&
+                    (ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter)
+                ) {
                     onClick()
                     true
                 } else {
@@ -245,7 +247,9 @@ private fun DialogPillButton(
             .background(if (focused) GoogleTvFocusBlue else Color.White.copy(alpha = 0.1f))
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { ev ->
-                if (enabled && ev.type == KeyEventType.KeyUp && (ev.key == Key.DirectionCenter || ev.key == Key.Enter)) {
+                if (enabled && ev.type == KeyEventType.KeyUp &&
+                    (ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter)
+                ) {
                     onClick()
                     true
                 } else {

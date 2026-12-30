@@ -8,6 +8,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -69,8 +71,13 @@ class XiaomiQrAuthClient(
                 return@withContext Result.failure(IOException("Incomplete QR response from Xiaomi"))
             }
 
+            val safeQrUrl = validateXiaomiHttpsUrl(qrUrl)
+                ?: return@withContext Result.failure(IOException("Blocked untrusted QR image URL"))
+            val safeLpUrl = validateXiaomiHttpsUrl(lpUrl)
+                ?: return@withContext Result.failure(IOException("Blocked untrusted polling URL"))
+
             val qrReq = Request.Builder()
-                .url(qrUrl)
+                .url(safeQrUrl)
                 .header("User-Agent", USER_AGENT)
                 .get()
                 .build()
@@ -78,7 +85,16 @@ class XiaomiQrAuthClient(
                 if (!resp.isSuccessful) {
                     return@withContext Result.failure(IOException("QR image download failed (${resp.code})"))
                 }
-                resp.body?.bytes() ?: ByteArray(0)
+                val body = resp.body ?: return@withContext Result.failure(IOException("Empty QR image received"))
+                val declared = body.contentLength()
+                if (declared > MAX_QR_IMAGE_BYTES) {
+                    return@withContext Result.failure(IOException("QR image exceeded safe size limit"))
+                }
+                val bytes = body.bytes()
+                if (bytes.size > MAX_QR_IMAGE_BYTES) {
+                    return@withContext Result.failure(IOException("QR image exceeded safe size limit"))
+                }
+                bytes
             }
             if (qrBytes.isEmpty()) {
                 return@withContext Result.failure(IOException("Empty QR image received"))
@@ -86,7 +102,7 @@ class XiaomiQrAuthClient(
             Result.success(
                 QrLoginTicket(
                     loginUrl = loginUrl,
-                    longPollUrl = lpUrl,
+                    longPollUrl = safeLpUrl.toString(),
                     qrPngBytes = qrBytes,
                     timeoutSec = timeoutSec.coerceIn(30, 300),
                 ),
@@ -98,12 +114,14 @@ class XiaomiQrAuthClient(
 
     suspend fun awaitQrConfirmation(longPollUrl: String): QrPollResult = withContext(Dispatchers.IO) {
         try {
+            val safePollUrl = validateXiaomiHttpsUrl(longPollUrl)
+                ?: return@withContext QrPollResult.Failed("Blocked untrusted polling URL")
             val pollClient = httpClient.newBuilder()
                 .readTimeout(150, TimeUnit.SECONDS)
                 .callTimeout(180, TimeUnit.SECONDS)
                 .build()
             val req = Request.Builder()
-                .url(longPollUrl)
+                .url(safePollUrl)
                 .header("User-Agent", USER_AGENT)
                 .get()
                 .build()
@@ -168,10 +186,13 @@ class XiaomiQrAuthClient(
     suspend fun refreshServiceToken(existing: XiaomiSession): XiaomiSession? = withContext(Dispatchers.IO) {
         if (existing.passToken.isBlank() || existing.userId.isBlank()) return@withContext null
         try {
+            val safeUserId = XiaomiCloudApi.sanitizeCookieValue(existing.userId)
+            val safePassToken = XiaomiCloudApi.sanitizeCookieValue(existing.passToken)
+            if (safeUserId.isEmpty() || safePassToken.isEmpty()) return@withContext null
             val req = Request.Builder()
                 .url(SERVICE_LOGIN_URL)
                 .header("User-Agent", USER_AGENT)
-                .header("Cookie", "userId=${existing.userId}; passToken=${existing.passToken}")
+                .header("Cookie", "userId=$safeUserId; passToken=$safePassToken")
                 .get()
                 .build()
             val bodyStr = httpClient.newCall(req).execute().use { resp ->
@@ -197,11 +218,11 @@ class XiaomiQrAuthClient(
     }
 
     private fun exchangeLocationForServiceToken(locationUrl: String): String? {
+        var currentUrl = validateXiaomiHttpsUrl(locationUrl) ?: return null
         val noRedirectClient = httpClient.newBuilder()
             .followRedirects(false)
             .followSslRedirects(false)
             .build()
-        var currentUrl = locationUrl
         repeat(4) {
             val req = Request.Builder()
                 .url(currentUrl)
@@ -219,7 +240,8 @@ class XiaomiQrAuthClient(
                 }
                 val nextLoc = resp.header("Location")
                 if (!nextLoc.isNullOrBlank() && resp.code in 300..399) {
-                    currentUrl = nextLoc
+                    val resolved = resp.request.url.resolve(nextLoc) ?: return null
+                    currentUrl = validateXiaomiHttpsUrl(resolved) ?: return null
                 } else {
                     return null
                 }
@@ -230,6 +252,7 @@ class XiaomiQrAuthClient(
 
     companion object {
         const val XIAOMI_PREFIX = "&&&START&&&"
+        private const val MAX_QR_IMAGE_BYTES = 2 * 1024 * 1024
         private const val QR_LOGIN_URL =
             "https://account.xiaomi.com/longPolling/loginUrl?sid=xiaomiio&_json=true&_group=DEFAULT&_qrsize=260&locale=en_IN"
         private const val SERVICE_LOGIN_URL =
@@ -237,6 +260,24 @@ class XiaomiQrAuthClient(
         private const val USER_AGENT =
             "Android-14-MiCameraTV-1.0.0 APP/com.xiaomi.smarthome APPV/80000"
         private val SERVICE_TOKEN_REGEX = Regex("""serviceToken=([^;\s]+)""")
+        private val ALLOWED_XIAOMI_DOMAINS = listOf(
+            "xiaomi.com",
+            "mi.com",
+            "mi-img.com",
+            "miui.com",
+        )
+
+        fun validateXiaomiHttpsUrl(rawUrl: String): HttpUrl? =
+            rawUrl.trim().toHttpUrlOrNull()?.let { validateXiaomiHttpsUrl(it) }
+
+        fun validateXiaomiHttpsUrl(url: HttpUrl): HttpUrl? {
+            if (!url.isHttps) return null
+            val host = url.host.lowercase()
+            val allowed = ALLOWED_XIAOMI_DOMAINS.any { domain ->
+                host == domain || host.endsWith(".$domain")
+            }
+            return if (allowed) url else null
+        }
 
         fun stripXiaomiPrefix(raw: String): String {
             val idx = raw.indexOf(XIAOMI_PREFIX)

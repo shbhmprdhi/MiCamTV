@@ -66,10 +66,15 @@ object UpdateEvaluator {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
+    fun isValidSha256Hex(hex: String): Boolean {
+        val clean = hex.trim().lowercase()
+        return clean.length == 64 && clean.all { it in '0'..'9' || it in 'a'..'f' }
+    }
+
     fun verifySha256(actualHex: String, expectedHex: String): Boolean {
         val a = actualHex.trim().lowercase()
         val b = expectedHex.trim().lowercase()
-        if (a.length != 64 || b.length != 64) return false
+        if (!isValidSha256Hex(a) || !isValidSha256Hex(b)) return false
         return MessageDigest.isEqual(a.toByteArray(Charsets.US_ASCII), b.toByteArray(Charsets.US_ASCII))
     }
 }

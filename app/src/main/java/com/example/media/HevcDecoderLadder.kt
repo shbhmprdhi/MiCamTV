@@ -9,6 +9,7 @@ import android.util.Log
 import android.view.Surface
 import com.example.protocol.miss.VideoQuality
 import com.example.security.LogSanitizer
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Single-threaded HandlerThread HEVC decoder actor per camera.
@@ -45,6 +46,8 @@ class HevcDecoderLadder(
     @Volatile
     private var released = false
 
+    private val queuedFrames = AtomicInteger(0)
+
     private val idrGate = IdrGateStateMachine(
         VideoDimensions(VideoQuality.Q_2K.targetWidth, VideoQuality.Q_2K.targetHeight),
     )
@@ -76,12 +79,37 @@ class HevcDecoderLadder(
         }
     }
 
-    fun submitFrame(rawAnnexB: ByteArray, ptsUs: Long) {
-        if (released || rawAnnexB.isEmpty()) return
-        val normalized = HevcParser.normalizeTo4ByteAnnexB(rawAnnexB)
+    fun stopCodec() {
         handler.post {
             if (released) return@post
-            processFrameOnActor(normalized, ptsUs)
+            firstFrameReported = false
+            lastRenderedAtMs = 0L
+            idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
+            releaseCodecInternal()
+        }
+    }
+
+    fun submitFrame(rawAnnexB: ByteArray, ptsUs: Long) {
+        if (released || rawAnnexB.isEmpty()) return
+        if (queuedFrames.get() >= MAX_QUEUED_FRAMES) {
+            // Backpressure guard for weak 32-bit TVs: drop excess frames and re-sync on next IDR.
+            handler.post {
+                if (!released) {
+                    idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
+                }
+            }
+            return
+        }
+        val normalized = HevcParser.normalizeTo4ByteAnnexB(rawAnnexB)
+        queuedFrames.incrementAndGet()
+        handler.post {
+            try {
+                if (!released) {
+                    processFrameOnActor(normalized, ptsUs)
+                }
+            } finally {
+                queuedFrames.decrementAndGet()
+            }
         }
     }
 
@@ -219,12 +247,19 @@ class HevcDecoderLadder(
     }
 
     private fun findHevcDecoderName(preferHardware: Boolean): String? {
-        if (!preferHardware) {
-            return "c2.android.hevc.decoder"
-        }
         val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
         val candidates = list.codecInfos.filter { info ->
             !info.isEncoder && info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true) }
+        }
+        if (!preferHardware) {
+            val sw = candidates.firstOrNull { info ->
+                val lower = info.name.lowercase()
+                lower == "c2.android.hevc.decoder"
+            } ?: candidates.firstOrNull { info ->
+                val lower = info.name.lowercase()
+                lower.startsWith("c2.android.") || lower.startsWith("omx.google.")
+            }
+            return sw?.name
         }
         val hw = candidates.firstOrNull { info ->
             val lower = info.name.lowercase()
@@ -255,5 +290,6 @@ class HevcDecoderLadder(
         private const val TAG = "HevcDecoderLadder"
         private const val INPUT_TIMEOUT_US = 8_000L
         private const val STALL_TIMEOUT_MS = 2_500L
+        private const val MAX_QUEUED_FRAMES = 16
     }
 }

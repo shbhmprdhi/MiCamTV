@@ -148,6 +148,13 @@ class MiCameraViewModel(
 
     fun onAppStopped(isInPip: Boolean, isChangingConfigurations: Boolean) {
         if (isInPip || isChangingConfigurations) return
+        // Cancel any active QR long-polling when backgrounded so zero network polling continues.
+        if (_uiState.value.screen == TvScreen.QrLogin) {
+            cancelQrFlow()
+            _uiState.update {
+                it.copy(qrState = it.qrState.copy(loading = false, expired = true, remainingSec = 0))
+            }
+        }
         // Aggressive anti-heat & zero background session cleanup
         stopAllStreams(sendStopCommand = true)
     }
@@ -155,8 +162,12 @@ class MiCameraViewModel(
     fun onPictureInPictureChanged(inPip: Boolean) {
         _uiState.update { it.copy(isInPipMode = inPip) }
         if (!inPip) {
-            val activeId = pendingPipCameraId ?: _uiState.value.primaryCamera?.did
-            if (activeId != null && _uiState.value.screen is TvScreen.Fullscreen) {
+            val activeId = pendingPipCameraId
+                ?: (_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId
+                ?: (_uiState.value.screen as? TvScreen.Ptz)?.cameraId
+                ?: _uiState.value.primaryCamera?.did
+            val screen = _uiState.value.screen
+            if (activeId != null && (screen is TvScreen.Fullscreen || screen is TvScreen.Ptz)) {
                 sessions[activeId]?.exitPipTo2K()
             }
             pendingPipCameraId = null
@@ -187,9 +198,9 @@ class MiCameraViewModel(
     }
 
     fun swapSpotlightCameras() {
-        val count = _uiState.value.cameras.size
-        if (count < 2) return
-        _uiState.update { it.copy(primaryCameraIndex = (it.primaryCameraIndex + 1) % count) }
+        val visibleCount = minOf(_uiState.value.cameras.size, 2)
+        if (visibleCount < 2) return
+        _uiState.update { it.copy(primaryCameraIndex = (it.primaryCameraIndex + 1) % visibleCount) }
     }
 
     fun openFullscreen(cameraId: String) {
@@ -324,6 +335,8 @@ class MiCameraViewModel(
         sessions.clear()
         stateCollectorJobs.values.forEach { it.cancel() }
         stateCollectorJobs.clear()
+        attachedSurfaces.clear()
+        pendingPipCameraId = null
         vaultStore.clear()
         vaultState = VaultState()
         _uiState.value = MainUiState(screen = TvScreen.Welcome)
@@ -346,6 +359,18 @@ class MiCameraViewModel(
                 return@launch
             }
             val bitmap = BitmapFactory.decodeByteArray(ticket.qrPngBytes, 0, ticket.qrPngBytes.size)
+            if (bitmap == null) {
+                _uiState.update {
+                    it.copy(
+                        qrState = QrUiState(
+                            loading = false,
+                            expired = true,
+                            errorMessage = "Invalid QR image received from Xiaomi",
+                        ),
+                    )
+                }
+                return@launch
+            }
             _uiState.update {
                 it.copy(
                     qrState = QrUiState(
@@ -428,6 +453,7 @@ class MiCameraViewModel(
                     _uiState.update {
                         it.copy(
                             isRefreshingCameras = false,
+                            cameraLoadError = "Xiaomi session expired. Sign out from the menu and sign in again.",
                             toastMessage = "Xiaomi session expired. Please sign in again.",
                         )
                     }
@@ -461,8 +487,16 @@ class MiCameraViewModel(
             vaultState = vaultState.copy(cameras = merged)
             vaultStore.save(vaultState)
             rebuildSessions(merged)
-            _uiState.update {
-                it.copy(
+            _uiState.update { ui ->
+                val activeCamId = (ui.screen as? TvScreen.Fullscreen)?.cameraId
+                    ?: (ui.screen as? TvScreen.Ptz)?.cameraId
+                val nextScreen = if (activeCamId != null && merged.none { it.did == activeCamId }) {
+                    TvScreen.Spotlight
+                } else {
+                    ui.screen
+                }
+                ui.copy(
+                    screen = nextScreen,
                     cameras = merged,
                     primaryCameraIndex = 0,
                     isRefreshingCameras = false,
