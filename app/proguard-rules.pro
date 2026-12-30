@@ -25,6 +25,13 @@
 -keep class com.google.crypto.tink.integration.android.** { *; }
 -dontwarn com.google.crypto.tink.shaded.protobuf.**
 -dontwarn javax.annotation.**
+# Tink references compile-time-only Error Prone annotations (not needed at runtime on Android)
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn com.google.errorprone.annotations.CanIgnoreReturnValue
+-dontwarn com.google.errorprone.annotations.CheckReturnValue
+-dontwarn com.google.errorprone.annotations.Immutable
+-dontwarn com.google.errorprone.annotations.InlineMe
+-dontwarn com.google.errorprone.annotations.RestrictedApi
 
 # OkHttp
 -dontwarn okhttp3.**
