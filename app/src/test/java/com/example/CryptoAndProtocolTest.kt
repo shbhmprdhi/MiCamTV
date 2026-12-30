@@ -132,4 +132,56 @@ class CryptoAndProtocolTest {
         assertTrue(flushed.contains("x3"))
         assertTrue(ch.droppedPackets >= 1L)
     }
+
+    @Test
+    fun xiaomiCloud_miioRc4SigningMatchesSpec() {
+        val epochMs = 1_700_000_000_000L
+        val expectedMinute = (epochMs / 60_000L).toInt()
+        val nonce = com.example.data.cloud.XiaomiCloudApi.generateMiioNonce(epochMs)
+        assertEquals(12, nonce.size)
+        val encodedMinute = ((nonce[8].toInt() and 0xFF) shl 24) or
+            ((nonce[9].toInt() and 0xFF) shl 16) or
+            ((nonce[10].toInt() and 0xFF) shl 8) or
+            (nonce[11].toInt() and 0xFF)
+        assertEquals(expectedMinute, encodedMinute)
+
+        val ssecurity = ByteArray(16) { (it + 11).toByte() }
+        val dataJson = """{"limit":200}"""
+        val path = "/app/v2/home/device_list_page"
+        val signed = com.example.data.cloud.XiaomiCloudApi.buildSignedFormFields(
+            method = "POST",
+            path = path,
+            dataJson = dataJson,
+            ssecurity = ssecurity,
+            nonce12 = nonce,
+        )
+
+        val b64d = java.util.Base64.getDecoder()
+        val b64e = java.util.Base64.getEncoder()
+        val signedNonceB64 = b64e.encodeToString(signed.signedNonce)
+
+        // Verify decrypted data matches original plaintext JSON
+        val decData = String(
+            com.example.crypto.Rc4.cryptDrop1024(signed.signedNonce, b64d.decode(signed.encDataB64)),
+            Charsets.UTF_8,
+        )
+        assertEquals(dataJson, decData)
+
+        // Verify decrypted rc4_hash__ matches SHA-1 over plaintext params
+        val decRc4Hash = String(
+            com.example.crypto.Rc4.cryptDrop1024(signed.signedNonce, b64d.decode(signed.encRc4HashB64)),
+            Charsets.UTF_8,
+        )
+        val expectedRc4Hash = com.example.data.cloud.XiaomiCloudApi.computeSha1Signature(
+            "POST", path, mapOf("data" to dataJson), signedNonceB64,
+        )
+        assertEquals(expectedRc4Hash, decRc4Hash)
+
+        // Verify signature covers ENCRYPTED params (and is distinct from encRc4HashB64)
+        val expectedSig = com.example.data.cloud.XiaomiCloudApi.computeSha1Signature(
+            "POST", path, mapOf("data" to signed.encDataB64, "rc4_hash__" to signed.encRc4HashB64), signedNonceB64,
+        )
+        assertEquals(expectedSig, signed.signatureB64)
+        assertTrue(signed.signatureB64 != signed.encRc4HashB64)
+    }
 }

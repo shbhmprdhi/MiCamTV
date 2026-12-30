@@ -51,6 +51,7 @@ fun MiCameraRoot(
                     primaryIndex = uiState.primaryCameraIndex,
                     streamStates = uiState.streamStates,
                     isRefreshing = uiState.isRefreshingCameras,
+                    loadError = uiState.cameraLoadError,
                     onSwapCameras = viewModel::swapSpotlightCameras,
                     onOpenFullscreen = viewModel::openFullscreen,
                     onOpenUtilityMenu = viewModel::openUtilityMenu,

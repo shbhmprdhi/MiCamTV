@@ -65,6 +65,7 @@ data class MainUiState(
     val streamStates: Map<String, CameraStreamUiState> = emptyMap(),
     val qrState: QrUiState = QrUiState(),
     val isRefreshingCameras: Boolean = false,
+    val cameraLoadError: String? = null,
     val utilityMenuOpen: Boolean = false,
     val updateDialog: UpdateDialogState? = null,
     val toastMessage: String? = null,
@@ -434,7 +435,15 @@ class MiCameraViewModel(
                 }
             }
 
-            val fetched = camResult.getOrNull() ?: emptyList()
+            val fetched = camResult.getOrElse { err ->
+                _uiState.update {
+                    it.copy(
+                        isRefreshingCameras = false,
+                        cameraLoadError = err.message ?: "Unable to load cameras from Xiaomi Cloud",
+                    )
+                }
+                return@launch
+            }
             val existingByDid = vaultState.cameras.associateBy { it.did }
             val merged = fetched.map { cam ->
                 val prevTicket = existingByDid[cam.did]?.ticket
@@ -457,6 +466,7 @@ class MiCameraViewModel(
                     cameras = merged,
                     primaryCameraIndex = 0,
                     isRefreshingCameras = false,
+                    cameraLoadError = null,
                 )
             }
             if (_uiState.value.screen == TvScreen.Spotlight) {

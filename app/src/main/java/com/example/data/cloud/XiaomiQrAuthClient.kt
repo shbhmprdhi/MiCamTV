@@ -212,8 +212,9 @@ class XiaomiQrAuthClient(
                 val cookies = resp.headers("Set-Cookie")
                 for (cookie in cookies) {
                     val match = SERVICE_TOKEN_REGEX.find(cookie)
-                    if (match != null && match.groupValues[1].isNotBlank()) {
-                        return match.groupValues[1]
+                    val value = match?.groupValues?.getOrNull(1).orEmpty()
+                    if (value.isNotBlank() && !value.equals("deleted", ignoreCase = true)) {
+                        return value
                     }
                 }
                 val nextLoc = resp.header("Location")

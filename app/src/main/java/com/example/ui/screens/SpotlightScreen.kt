@@ -79,6 +79,7 @@ fun SpotlightScreen(
     primaryIndex: Int,
     streamStates: Map<String, CameraStreamUiState>,
     isRefreshing: Boolean,
+    loadError: String? = null,
     onSwapCameras: () -> Unit,
     onOpenFullscreen: (cameraId: String) -> Unit,
     onOpenUtilityMenu: () -> Unit,
@@ -152,9 +153,9 @@ fun SpotlightScreen(
                         color = CinemaTextPrimary,
                     )
                     Text(
-                        text = stringResource(R.string.empty_cameras_subtitle),
+                        text = loadError ?: stringResource(R.string.empty_cameras_subtitle),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = CinemaTextMuted,
+                        color = if (loadError != null) ReconnectingAmber else CinemaTextMuted,
                     )
                 }
             }
