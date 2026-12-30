@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
     private fun enterTvPip() {
         val params = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(16, 9))
+            .setSeamlessResizeEnabled(true)
             .build()
         runCatching { enterPictureInPictureMode(params) }
     }

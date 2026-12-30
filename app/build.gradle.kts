@@ -14,8 +14,8 @@ android {
 
   defaultConfig {
     applicationId = "com.aistudio.micamera.tvkqmx"
-    minSdk = 26
-    targetSdk = 37
+    minSdk = 34
+    targetSdk = 34
     versionCode = 1
     versionName = "1.0.0"
 
@@ -79,16 +79,18 @@ android {
   }
   packaging {
     resources {
-      excludes += listOf(
+      excludes += setOf(
         "/META-INF/{AL2.0,LGPL2.1}",
         "/META-INF/DEPENDENCIES",
         "META-INF/*.version",
+        "META-INF/LICENSE*",
+        "META-INF/NOTICE*",
       )
     }
   }
   testOptions {
     unitTests {
-      isIncludeAndroidResources = true
+      isIncludeAndroidResources = false
       isReturnDefaultValues = true
       all {
         it.testLogging {
@@ -165,11 +167,8 @@ dependencies {
   }
 
   testImplementation(libs.androidx.compose.ui.test.junit4)
-  testImplementation(libs.androidx.core)
-  testImplementation(libs.androidx.junit)
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
-  testImplementation(libs.robolectric)
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)
