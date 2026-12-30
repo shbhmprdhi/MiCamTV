@@ -89,6 +89,7 @@ fun SpotlightScreen(
     onOpenFullscreen: (cameraId: String) -> Unit,
     onOpenUtilityMenu: () -> Unit,
     onSurfaceChanged: (cameraId: String, surface: Surface?) -> Unit,
+    onSurfaceDestroyed: ((cameraId: String) -> Unit)? = null,
 ) {
     val spotlightFocus = remember { FocusRequester() }
     val reminderFocus = remember { FocusRequester() }
@@ -351,6 +352,7 @@ fun SpotlightScreen(
                             cameraId = cam.did,
                             cameraName = cam.name,
                             onSurfaceChanged = onSurfaceChanged,
+                            onSurfaceDestroyed = onSurfaceDestroyed,
                             modifier = Modifier.fillMaxSize(),
                         )
 

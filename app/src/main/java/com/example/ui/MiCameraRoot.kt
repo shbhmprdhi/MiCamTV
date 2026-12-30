@@ -59,6 +59,7 @@ fun MiCameraRoot(
                     onOpenFullscreen = viewModel::openFullscreen,
                     onOpenUtilityMenu = viewModel::openUtilityMenu,
                     onSurfaceChanged = viewModel::attachCameraSurface,
+                    onSurfaceDestroyed = viewModel::markCameraSurfaceDestroyed,
                 )
             }
 
@@ -78,6 +79,7 @@ fun MiCameraRoot(
                     onAllCameras = viewModel::returnToSpotlight,
                     onSendPtz = { dir -> viewModel.sendPtz(screen.cameraId, dir) },
                     onSurfaceChanged = viewModel::attachCameraSurface,
+                    onSurfaceDestroyed = viewModel::markCameraSurfaceDestroyed,
                 )
             }
 
@@ -96,6 +98,7 @@ fun MiCameraRoot(
                     onAllCameras = viewModel::returnToSpotlight,
                     onSendPtz = { dir -> viewModel.sendPtz(screen.cameraId, dir) },
                     onSurfaceChanged = viewModel::attachCameraSurface,
+                    onSurfaceDestroyed = viewModel::markCameraSurfaceDestroyed,
                 )
             }
         }

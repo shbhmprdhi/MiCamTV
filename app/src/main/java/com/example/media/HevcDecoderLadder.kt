@@ -25,6 +25,7 @@ class HevcDecoderLadder(
     private val camLabel: String,
     private val onFirstFrameRendered: (VideoQuality) -> Unit,
     private val onQualityStalled: (VideoQuality) -> Unit,
+    private val onFirstIdrSeen: ((bytes: Int) -> Unit)? = null,
 ) {
     private val thread = HandlerThread("hevc-$camLabel").apply { start() }
     private val handler = Handler(thread.looper)
@@ -206,6 +207,7 @@ class HevcDecoderLadder(
                         codec.queueInputBuffer(inIdx, 0, annexB.size, ptsUs, flags)
                         if (decision == IdrGateStateMachine.Decision.QUEUE_OK_KEYFRAME) {
                             idrGate.markKeyframeQueuedOk()
+                            onFirstIdrSeen?.invoke(annexB.size)
                         }
                     }
                 }
@@ -214,9 +216,29 @@ class HevcDecoderLadder(
             recordDecodeTiming((System.nanoTime() - opStartNs) / 1000L)
         } catch (e: MediaCodec.CodecException) {
             Log.w(TAG, LogSanitizer.sanitize("HEVC CodecException (${e.errorCode})"))
+            val d = configuredDims
+            MicamTrace.logHevc(
+                camLabel = camLabel,
+                step = "err",
+                codec = activeCodecName,
+                hw = activeCodecIsHw,
+                w = d?.width ?: 0,
+                h = d?.height ?: 0,
+                err = "CodecException_${e.errorCode}",
+            )
             handleDecodeFailure()
         } catch (e: Exception) {
             Log.w(TAG, LogSanitizer.sanitize("HEVC decode error: ${e.javaClass.simpleName}"))
+            val d = configuredDims
+            MicamTrace.logHevc(
+                camLabel = camLabel,
+                step = "err",
+                codec = activeCodecName,
+                hw = activeCodecIsHw,
+                w = d?.width ?: 0,
+                h = d?.height ?: 0,
+                err = e.javaClass.simpleName,
+            )
             handleDecodeFailure()
         }
         maybeEmitPerfHeartbeat(System.currentTimeMillis())
@@ -244,6 +266,15 @@ class HevcDecoderLadder(
             decodedInWindow += outCount
             if (!firstFrameReported) {
                 firstFrameReported = true
+                val d = configuredDims
+                MicamTrace.logHevc(
+                    camLabel = camLabel,
+                    step = "first_frame",
+                    codec = activeCodecName,
+                    hw = activeCodecIsHw,
+                    w = d?.width ?: 0,
+                    h = d?.height ?: 0,
+                )
                 onFirstFrameRendered(currentQuality)
             }
         } else if (lastRenderedAtMs > 0L && now - lastRenderedAtMs >= STALL_TIMEOUT_MS) {
@@ -289,6 +320,14 @@ class HevcDecoderLadder(
             configuredDims = dims
             lastRenderedAtMs = System.currentTimeMillis()
             if (perfWindowStartMs == 0L) resetPerfWindow(lastRenderedAtMs)
+            MicamTrace.logHevc(
+                camLabel = camLabel,
+                step = "config",
+                codec = resolvedName,
+                hw = isHw,
+                w = dims.width,
+                h = dims.height,
+            )
             MicamTrace.logQuality(
                 camLabel = camLabel,
                 requested = currentQuality.label,
@@ -300,6 +339,15 @@ class HevcDecoderLadder(
             true
         } catch (e: Exception) {
             Log.w(TAG, LogSanitizer.sanitize("HEVC configure failed (hw=$preferHardware): ${e.javaClass.simpleName}"))
+            MicamTrace.logHevc(
+                camLabel = camLabel,
+                step = "err",
+                codec = findHevcDecoderName(preferHardware) ?: "none",
+                hw = preferHardware,
+                w = dims.width,
+                h = dims.height,
+                err = e.javaClass.simpleName,
+            )
             releaseCodecInternal()
             false
         }

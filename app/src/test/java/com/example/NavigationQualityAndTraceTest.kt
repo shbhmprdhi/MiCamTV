@@ -172,4 +172,31 @@ class NavigationQualityAndTraceTest {
         assertTrue(cleaned.contains("cUserId=[REDACTED]"))
         assertTrue(cleaned.contains("crc_key=[REDACTED]"))
     }
+
+    @Test
+    fun micamTrace_formatsCs2MissHevcAndSurfaceMilestonesSafely() {
+        val fakeIp = listOf("192", "168", "1", "77").joinToString(".")
+        val cs2Ok = MicamTrace.formatCs2Event("cam0", "ticket_ok", code = "ok", durMs = 142L)
+        assertTrue(cs2Ok.contains("event=cs2 step=ticket_ok cam=cam0 code=ok durMs=142"))
+
+        val cs2Err = MicamTrace.formatCs2Event("cam1", "connect_err", durMs = 750L, err = "ip=$fakeIp")
+        assertFalse(cs2Err.contains(fakeIp))
+        assertTrue(cs2Err.contains("[REDACTED_IP]"))
+
+        val miss = MicamTrace.formatMissEvent("cam0", "rx_first_idr", bytes = 18420, durMs = 910L)
+        assertTrue(miss.contains("event=miss step=rx_first_idr cam=cam0 bytes=18420 durMs=910"))
+
+        val hevc = MicamTrace.formatHevcEvent(
+            camLabel = "cam0",
+            step = "config",
+            codec = "c2.mtk.hevc.decoder",
+            hw = true,
+            w = 640,
+            h = 360,
+        )
+        assertTrue(hevc.contains("event=hevc step=config cam=cam0 codec=c2.mtk.hevc.decoder hw=true w=640 h=360"))
+
+        val surface = MicamTrace.formatSurfaceEvent("cam0", "destroyed")
+        assertEquals("event=surface step=destroyed cam=cam0", surface)
+    }
 }

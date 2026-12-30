@@ -418,6 +418,10 @@ class MiCameraViewModel(
         sessions[cameraId]?.attachSurface(surface)
     }
 
+    fun markCameraSurfaceDestroyed(cameraId: String) {
+        sessions[cameraId]?.logSurfaceDestroyed()
+    }
+
     fun swapSpotlightCameras() {
         val visibleCount = minOf(_uiState.value.cameras.size, 2)
         if (visibleCount < 2) return
@@ -755,13 +759,27 @@ class MiCameraViewModel(
                     return@launch
                 }
                 val existingByDid = vaultState.cameras.associateBy { it.did }
-                val merged = fetched.map { cam ->
+                val merged = fetched.mapIndexed { index, cam ->
+                    val camLabel = "cam$index"
                     val prevTicket = existingByDid[cam.did]?.ticket
                     val needsTicket = prevTicket == null ||
                         prevTicket.needsRefresh() ||
                         cam.did == forceTicketRefreshForDid
                     val ticket = if (needsTicket) {
-                        cloudApi.fetchMissTicket(activeSession, cam.did).getOrNull() ?: prevTicket
+                        val t0 = System.currentTimeMillis()
+                        val res = cloudApi.fetchMissTicket(activeSession, cam.did)
+                        val dur = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
+                        res.fold(
+                            onSuccess = { fetchedTicket ->
+                                MicamTrace.logCs2(camLabel, "ticket_ok", code = "ok", durMs = dur)
+                                fetchedTicket
+                            },
+                            onFailure = { err ->
+                                val shortCode = extractSanitizedTicketCode(err)
+                                MicamTrace.logCs2(camLabel, "ticket_err", code = shortCode, durMs = dur)
+                                prevTicket
+                            },
+                        )
                     } else {
                         prevTicket
                     }
@@ -951,6 +969,16 @@ class MiCameraViewModel(
         sessions.clear()
         HotkeyController.clearProcessStopCallback(owner = this)
         super.onCleared()
+    }
+
+    private fun extractSanitizedTicketCode(err: Throwable): String {
+        if (err is CloudAuthExpiredException) return "auth_expired"
+        val msg = err.message.orEmpty()
+        Regex("""HTTP\s*(\d{3})""").find(msg)?.let { return "http_${it.groupValues[1]}" }
+        Regex("""code=(-?\d+)""").find(msg)?.let { return "code_${it.groupValues[1]}" }
+        if (msg.contains("Invalid MISS ticket", ignoreCase = true)) return "invalid_fields"
+        if (msg.contains("Missing MISS vendor", ignoreCase = true)) return "missing_vendor"
+        return err.javaClass.simpleName
     }
 
     class Factory(private val app: com.example.MiCameraApp) : ViewModelProvider.Factory {

@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.hotkey.HotkeyAction
 import com.example.hotkey.HotkeyActionMapper
@@ -36,6 +37,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private var wasInPip = false
+
+    // Strong Activity-scoped references so HotkeyController's WeakReferences never get GC'd
+    // while MainActivity is alive (fixes hadActivity=false on STOP_ALL and missed direct dispatches).
+    private val hotkeyActionCallback: (HotkeyAction) -> Unit = { action ->
+        val shouldEnterPip = viewModel.handleHotkeyAction(
+            action = action,
+            currentlyInPip = isInPictureInPictureMode,
+        )
+        if (shouldEnterPip) {
+            scheduleEnterPipWhenResumed()
+        }
+    }
+
+    private val hotkeyCloseCallback: () -> Unit = {
+        if (!isFinishing && !isDestroyed) {
+            runCatching { finishAndRemoveTask() }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,9 +103,8 @@ class MainActivity : ComponentActivity() {
             inPip = isInPictureInPictureMode,
         )
         viewModel.updateAccessibilityEnabled(HotkeyController.isAccessibilityServiceEnabled(this))
-        if (!isFinishing && !isDestroyed && !isInPictureInPictureMode && viewModel.consumePendingEnterPipOnResume()) {
-            // Enter native API 34 PiP cleanly once the activity is resumed.
-            enterTvPip()
+        if (!isFinishing && !isDestroyed && !isInPictureInPictureMode) {
+            scheduleEnterPipWhenResumed()
         }
     }
 
@@ -106,9 +124,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         MicamTrace.logLifecycle("onDestroy", "cfg=$isChangingConfigurations")
-        if (!isChangingConfigurations) {
-            HotkeyController.detachActivity(this)
-        }
+        // Identity-checked detach so an old destroying instance never clears a newer one.
+        HotkeyController.detachActivity(this)
         super.onDestroy()
     }
 
@@ -139,21 +156,8 @@ class MainActivity : ComponentActivity() {
         HotkeyController.attachActivity(
             owner = this,
             inPip = isInPictureInPictureMode,
-            onAction = { action ->
-                val shouldEnterPip = viewModel.handleHotkeyAction(
-                    action = action,
-                    currentlyInPip = isInPictureInPictureMode,
-                )
-                if (shouldEnterPip && !isFinishing && !isDestroyed && !isInPictureInPictureMode) {
-                    viewModel.consumePendingEnterPipOnResume()
-                    enterTvPip()
-                }
-            },
-            onCloseUi = {
-                if (!isFinishing && !isDestroyed) {
-                    runCatching { finishAndRemoveTask() }
-                }
-            },
+            onAction = hotkeyActionCallback,
+            onCloseUi = hotkeyCloseCallback,
         )
     }
 
@@ -167,17 +171,36 @@ class MainActivity : ComponentActivity() {
             HotkeyController.stopAllAndCloseUi(context = this)
             return true
         }
-        viewModel.handleHotkeyAction(action, currentlyInPip = isInPictureInPictureMode)
+        val shouldEnterPip = viewModel.handleHotkeyAction(action, currentlyInPip = isInPictureInPictureMode)
+        if (shouldEnterPip) {
+            scheduleEnterPipWhenResumed()
+        }
         return true
     }
 
+    private fun scheduleEnterPipWhenResumed() {
+        window.decorView.post {
+            if (isFinishing || isDestroyed || isInPictureInPictureMode) return@post
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@post
+            if (viewModel.consumePendingEnterPipOnResume()) {
+                enterTvPip()
+            }
+        }
+    }
+
     private fun enterTvPip() {
+        if (isFinishing || isDestroyed || isInPictureInPictureMode) return
         MicamTrace.section("ui.switch_pip") {
             val params = PictureInPictureParams.Builder()
                 .setAspectRatio(Rational(16, 9))
                 .setSeamlessResizeEnabled(true)
                 .build()
-            runCatching { enterPictureInPictureMode(params) }
+            try {
+                val entered = enterPictureInPictureMode(params)
+                MicamTrace.logLifecycle("enterPip", "ok=$entered")
+            } catch (t: Throwable) {
+                MicamTrace.logLifecycle("enterPip", "ok=false err=${t.javaClass.simpleName}")
+            }
         }
     }
 

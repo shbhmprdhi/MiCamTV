@@ -90,6 +90,7 @@ fun FullscreenOrPtzScreen(
     onAllCameras: () -> Unit,
     onSendPtz: (PtzDirection) -> Unit,
     onSurfaceChanged: (cameraId: String, surface: Surface?) -> Unit,
+    onSurfaceDestroyed: ((cameraId: String) -> Unit)? = null,
 ) {
     BackHandler {
         val t0 = System.nanoTime()
@@ -203,6 +204,7 @@ fun FullscreenOrPtzScreen(
                 cameraId = cameraId,
                 cameraName = cameraName,
                 onSurfaceChanged = onSurfaceChanged,
+                onSurfaceDestroyed = onSurfaceDestroyed,
                 modifier = Modifier.fillMaxSize(),
             )
         }

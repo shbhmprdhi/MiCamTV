@@ -35,6 +35,7 @@ class Cs2LanTransport(
     private val expectedUid: String,
     private val cachedLocalIp: String?,
     private val fallbackPort: Int,
+    private val onTraceStep: ((step: String, detail: String) -> Unit)? = null,
 ) : Closeable {
 
     interface FrameListener {
@@ -77,6 +78,9 @@ class Cs2LanTransport(
 
             val interfaces = enumerateLanInterfaces()
             Log.d(TAG, "LAN interfaces detected: ${interfaces.size}")
+            if (interfaces.isEmpty()) {
+                onTraceStep?.invoke("connect_err", "no_lan_iface")
+            }
 
             val probeResult = probeLanCamera(interfaces, gen)
             val probeIp = probeResult?.ipBytes?.let {
@@ -89,6 +93,8 @@ class Cs2LanTransport(
 
             if (peerIp == null) {
                 Log.w(TAG, "LAN probe could not resolve local camera address")
+                val err = if (cachedLocalIp.isNullOrBlank()) "probe_miss_no_cached" else "probe_miss_bad_cached"
+                onTraceStep?.invoke("connect_err", err)
                 return@withContext false
             }
 
@@ -96,6 +102,7 @@ class Cs2LanTransport(
             // Prefer CS2+TCP with 750ms deadline and TCP_NODELAY
             val tcpOk = tryConnectTcp(peerIp, tcpPort, gen)
             if (tcpOk) {
+                onTraceStep?.invoke("connect_ok", if (probeIp != null) "tcp_probe" else "tcp_cached")
                 startTcpReader(gen, listener)
                 return@withContext true
             }
@@ -103,9 +110,16 @@ class Cs2LanTransport(
             // Fallback to UDP only if TCP fails
             val udpOk = tryConnectUdp(peerIp, fallbackPort.takeIf { it in 1..65535 } ?: Cs2Framing.LAN_SEARCH_PORT, gen)
             if (udpOk) {
+                onTraceStep?.invoke("connect_ok", if (probeIp != null) "udp_probe" else "udp_cached")
                 startUdpReader(gen, listener)
                 return@withContext true
             }
+            onTraceStep?.invoke("connect_err", "tcp_and_udp_failed")
+            false
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            onTraceStep?.invoke("connect_err", e.javaClass.simpleName)
             false
         } finally {
             MicamTrace.endSectionSafe()
@@ -201,8 +215,11 @@ class Cs2LanTransport(
                 }
             }
             null
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.w(TAG, LogSanitizer.sanitize("LAN probe error: ${e.message}"))
+            onTraceStep?.invoke("connect_err", "probe_${e.javaClass.simpleName}")
             null
         } finally {
             runCatching { sock.close() }
@@ -224,6 +241,9 @@ class Cs2LanTransport(
             tcpSocket = sock
             tcpOut = BufferedOutputStream(sock.getOutputStream(), 16 * 1024)
             true
+        } catch (ce: CancellationException) {
+            runCatching { sock.close() }
+            throw ce
         } catch (e: Exception) {
             runCatching { sock.close() }
             Log.d(TAG, LogSanitizer.sanitize("TCP trial declined: ${e.javaClass.simpleName}"))
@@ -241,6 +261,8 @@ class Cs2LanTransport(
             udpSocket = sock
             udpPeer = InetSocketAddress(peerIp, port)
             true
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.w(TAG, LogSanitizer.sanitize("UDP fallback init failed: ${e.message}"))
             false
@@ -270,6 +292,7 @@ class Cs2LanTransport(
             } catch (e: Exception) {
                 if (!closed && gen == currentGeneration) {
                     Log.w(TAG, LogSanitizer.sanitize("TCP reader ended: ${e.message}"))
+                    onTraceStep?.invoke("connect_err", "tcp_rx_${e.javaClass.simpleName}")
                 }
             } finally {
                 if (gen == currentGeneration && !closed) {
@@ -301,9 +324,12 @@ class Cs2LanTransport(
                         sendAlive()
                     }
                 }
+            } catch (_: CancellationException) {
+                // Clean exit
             } catch (e: Exception) {
                 if (!closed && gen == currentGeneration) {
                     Log.w(TAG, LogSanitizer.sanitize("UDP reader ended: ${e.message}"))
+                    onTraceStep?.invoke("connect_err", "udp_rx_${e.javaClass.simpleName}")
                 }
             } finally {
                 if (gen == currentGeneration && !closed) {

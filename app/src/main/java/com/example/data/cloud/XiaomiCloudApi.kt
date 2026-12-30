@@ -8,6 +8,7 @@ import com.example.data.vault.CameraRecord
 import com.example.data.vault.MissTicket
 import com.example.data.vault.XiaomiSession
 import com.example.security.LogSanitizer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -123,6 +124,8 @@ class XiaomiCloudApi(
                     )
                 }
                 Result.success(cameras)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: CloudAuthExpiredException) {
                 Result.failure(e)
             } catch (e: Exception) {
@@ -182,6 +185,8 @@ class XiaomiCloudApi(
                     fetchedAtEpochMs = System.currentTimeMillis(),
                 ),
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: CloudAuthExpiredException) {
             Result.failure(e)
         } catch (e: Exception) {

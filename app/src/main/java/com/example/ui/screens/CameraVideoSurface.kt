@@ -21,6 +21,7 @@ fun CameraVideoSurface(
     cameraName: String,
     onSurfaceChanged: (cameraId: String, surface: Surface?) -> Unit,
     modifier: Modifier = Modifier,
+    onSurfaceDestroyed: ((cameraId: String) -> Unit)? = null,
 ) {
     val holder = remember(cameraId) {
         object {
@@ -56,6 +57,7 @@ fun CameraVideoSurface(
                     }
 
                     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                        onSurfaceDestroyed?.invoke(cameraId)
                         onSurfaceChanged(cameraId, null)
                         holder.surface?.release()
                         holder.surface = null

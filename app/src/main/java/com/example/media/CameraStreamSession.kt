@@ -12,6 +12,7 @@ import com.example.protocol.miss.PtzRateLimiter
 import com.example.protocol.miss.VideoQuality
 import com.example.security.LogSanitizer
 import com.example.security.MicamTrace
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -104,6 +105,12 @@ class CameraStreamSession(
                 triggerReconnect()
             }
         },
+        onFirstIdrSeen = { bytes ->
+            if (firstIdrLogged.compareAndSet(false, true)) {
+                val dur = (System.currentTimeMillis() - connectStartedAtMs.get()).coerceAtLeast(0L)
+                MicamTrace.logMiss(camLabel, "rx_first_idr", bytes = bytes, durMs = dur)
+            }
+        },
     )
 
     @Volatile
@@ -130,6 +137,9 @@ class CameraStreamSession(
     private var lastQualitySwitchAtMs = 0L
 
     private val lastVideoFrameAtMs = AtomicLong(0L)
+    private val connectStartedAtMs = AtomicLong(0L)
+    private val firstPacketLogged = AtomicBoolean(false)
+    private val firstIdrLogged = AtomicBoolean(false)
     private val watchdogRetried = AtomicBoolean(false)
 
     private var connectJob: Job? = null
@@ -138,8 +148,13 @@ class CameraStreamSession(
     private var upgradeJob: Job? = null
     private var ptzPulseJob: Job? = null
 
-    fun attachSurface(surface: Surface?) {
+    fun attachSurface(surface: Surface?, step: String = if (surface != null) "available" else "null") {
+        MicamTrace.logSurface(camLabel, step)
         decoder.attachSurface(surface)
+    }
+
+    fun logSurfaceDestroyed() {
+        MicamTrace.logSurface(camLabel, "destroyed")
     }
 
     fun isRunningOrPending(): Boolean = guard.isRunningOrPending()
@@ -341,7 +356,15 @@ class CameraStreamSession(
                 MicamTrace.section("miss.tx_102") {
                     val startJson = MissProtocol.buildVideoStartJson(target).toByteArray(Charsets.UTF_8)
                     val sealed = MissProtocol.seal(MissProtocol.CMD_VIDEO_START, key, startJson)
-                    tx.sendMissCommand(MissProtocol.CMD_VIDEO_START, sealed)
+                    val ok = tx.sendMissCommand(MissProtocol.CMD_VIDEO_START, sealed)
+                    val dur = (System.currentTimeMillis() - connectStartedAtMs.get()).coerceAtLeast(0L)
+                    MicamTrace.logMiss(
+                        camLabel,
+                        "tx_102_sent",
+                        bytes = sealed.size,
+                        durMs = dur,
+                        err = if (ok) "" else "tx_failed",
+                    )
                     lastVideoFrameAtMs.set(System.currentTimeMillis())
                 }
             }
@@ -485,9 +508,16 @@ class CameraStreamSession(
     }
 
     private fun connectAndStream(targetQuality: VideoQuality) {
+        val startMs = System.currentTimeMillis()
+        connectStartedAtMs.set(startMs)
+        firstPacketLogged.set(false)
+        firstIdrLogged.set(false)
+
         val ticket = camera.ticket
         val key = sessionKey
         if (ticket == null || key == null) {
+            val code = if (ticket == null) "null_ticket" else "bad_key"
+            MicamTrace.logCs2(camLabel, "ticket_err", code = code, durMs = 0L)
             guard.markFailure(isAuthFailure = true)
             emitState(_state.value.copy(status = StreamStatus.AUTH_EXPIRED))
             onAuthRejected(camera.did)
@@ -497,53 +527,81 @@ class CameraStreamSession(
         connectJob?.cancel()
         watchdogJob?.cancel()
         guard.markConnecting()
+        MicamTrace.logCs2(camLabel, "connect_start", durMs = 0L)
         connectJob = scope.launch {
-            emitState(
-                _state.value.copy(
-                    status = if (watchdogRetried.get()) StreamStatus.RECONNECTING else StreamStatus.CONNECTING,
-                    activeQuality = targetQuality,
-                ),
-            )
-            runCatching { transport?.close() }
-            val tx = Cs2LanTransport(
-                expectedUid = ticket.p2pId,
-                cachedLocalIp = camera.localIp.ifBlank { null },
-                fallbackPort = ticket.port,
-            )
-            transport = tx
-            val connected = tx.connect(object : Cs2LanTransport.FrameListener {
-                override fun onFrame(generation: Long, frame: Cs2Framing.DecodedDrwFrame) {
-                    if (generation != tx.currentGeneration) return
-                    handleIncomingFrame(frame, tx, key)
+            try {
+                emitState(
+                    _state.value.copy(
+                        status = if (watchdogRetried.get()) StreamStatus.RECONNECTING else StreamStatus.CONNECTING,
+                        activeQuality = targetQuality,
+                    ),
+                )
+                runCatching { transport?.close() }
+                val tx = Cs2LanTransport(
+                    expectedUid = ticket.p2pId,
+                    cachedLocalIp = camera.localIp.ifBlank { null },
+                    fallbackPort = ticket.port,
+                    onTraceStep = { step, detail ->
+                        val dur = (System.currentTimeMillis() - connectStartedAtMs.get()).coerceAtLeast(0L)
+                        if (step == "connect_ok") {
+                            MicamTrace.logCs2(camLabel, "connect_ok", code = detail, durMs = dur)
+                        } else {
+                            MicamTrace.logCs2(camLabel, "connect_err", durMs = dur, err = detail)
+                        }
+                    },
+                )
+                transport = tx
+                val connected = tx.connect(object : Cs2LanTransport.FrameListener {
+                    override fun onFrame(generation: Long, frame: Cs2Framing.DecodedDrwFrame) {
+                        if (generation != tx.currentGeneration) return
+                        handleIncomingFrame(frame, tx, key)
+                    }
+
+                    override fun onDisconnected(generation: Long, reason: String) {
+                        if (generation != tx.currentGeneration) return
+                        authed = false
+                        val dur = (System.currentTimeMillis() - connectStartedAtMs.get()).coerceAtLeast(0L)
+                        MicamTrace.logCs2(camLabel, "connect_err", durMs = dur, err = reason)
+                        Log.d(TAG, LogSanitizer.sanitize("Stream disconnected: $reason"))
+                        if (guard.desiredTarget.active && _state.value.status != StreamStatus.IDLE) {
+                            emitState(_state.value.copy(status = StreamStatus.RECONNECTING))
+                            scheduleReconnectWithBackoff("disconnected")
+                        }
+                    }
+                })
+
+                if (!connected) {
+                    emitState(_state.value.copy(status = StreamStatus.OFFLINE))
+                    if (guard.desiredTarget.active) {
+                        scheduleReconnectWithBackoff("connect_failed")
+                    }
+                    return@launch
                 }
 
-                override fun onDisconnected(generation: Long, reason: String) {
-                    if (generation != tx.currentGeneration) return
-                    authed = false
-                    Log.d(TAG, LogSanitizer.sanitize("Stream disconnected: $reason"))
-                    if (guard.desiredTarget.active && _state.value.status != StreamStatus.IDLE) {
-                        emitState(_state.value.copy(status = StreamStatus.RECONNECTING))
-                        scheduleReconnectWithBackoff("disconnected")
+                // Send MISS 0x100 auth handshake
+                MicamTrace.section("miss.auth") {
+                    val authJson = MissProtocol.buildAuthReqJson(ticket.clientPublicKeyHex, ticket.signHex)
+                        .toByteArray(Charsets.UTF_8)
+                    val sealedAuth = MissProtocol.seal(MissProtocol.CMD_AUTH_REQ, key, authJson)
+                    val ok = tx.sendMissCommand(MissProtocol.CMD_AUTH_REQ, sealedAuth)
+                    if (!ok) {
+                        val dur = (System.currentTimeMillis() - connectStartedAtMs.get()).coerceAtLeast(0L)
+                        MicamTrace.logMiss(camLabel, "auth_err", durMs = dur, err = "tx_100_failed")
                     }
                 }
-            })
-
-            if (!connected) {
+                startZeroVideoWatchdog()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                val dur = (System.currentTimeMillis() - connectStartedAtMs.get()).coerceAtLeast(0L)
+                val err = t.javaClass.simpleName
+                MicamTrace.logCs2(camLabel, "connect_err", durMs = dur, err = err)
+                Log.w(TAG, LogSanitizer.sanitize("Stream connect failed: $err"))
                 emitState(_state.value.copy(status = StreamStatus.OFFLINE))
                 if (guard.desiredTarget.active) {
-                    scheduleReconnectWithBackoff("connect_failed")
+                    scheduleReconnectWithBackoff("connect_exception")
                 }
-                return@launch
             }
-
-            // Send MISS 0x100 auth handshake
-            MicamTrace.section("miss.auth") {
-                val authJson = MissProtocol.buildAuthReqJson(ticket.clientPublicKeyHex, ticket.signHex)
-                    .toByteArray(Charsets.UTF_8)
-                val sealedAuth = MissProtocol.seal(MissProtocol.CMD_AUTH_REQ, key, authJson)
-                tx.sendMissCommand(MissProtocol.CMD_AUTH_REQ, sealedAuth)
-            }
-            startZeroVideoWatchdog()
         }
     }
 
@@ -555,24 +613,40 @@ class CameraStreamSession(
         when (frame.channel) {
             Cs2Framing.CH_CMD -> {
                 if (frame.cmd !in MissProtocol.ALLOWED_COMMANDS) return
-                val plaintext = runCatching {
+                val plaintext = try {
                     MissProtocol.unseal(frame.cmd, key, frame.payload)
-                }.getOrNull() ?: return
+                } catch (e: Exception) {
+                    if (frame.cmd == MissProtocol.CMD_AUTH_RESP) {
+                        val dur = (System.currentTimeMillis() - connectStartedAtMs.get()).coerceAtLeast(0L)
+                        MicamTrace.logMiss(camLabel, "auth_err", durMs = dur, err = "unseal_${e.javaClass.simpleName}")
+                    }
+                    return
+                }
                 val jsonStr = String(plaintext, Charsets.UTF_8)
                 when (frame.cmd) {
                     MissProtocol.CMD_AUTH_RESP -> {
+                        val dur = (System.currentTimeMillis() - connectStartedAtMs.get()).coerceAtLeast(0L)
                         if (MissProtocol.isAuthOk(frame.cmd, jsonStr)) {
                             authed = true
                             lastVideoFrameAtMs.set(System.currentTimeMillis())
+                            MicamTrace.logMiss(camLabel, "auth_ok", durMs = dur)
                             decoder.setTargetQuality(currentQuality)
                             MicamTrace.section("miss.tx_102") {
                                 val startJson = MissProtocol.buildVideoStartJson(currentQuality)
                                     .toByteArray(Charsets.UTF_8)
                                 val sealed = MissProtocol.seal(MissProtocol.CMD_VIDEO_START, key, startJson)
-                                tx.sendMissCommand(MissProtocol.CMD_VIDEO_START, sealed)
+                                val ok = tx.sendMissCommand(MissProtocol.CMD_VIDEO_START, sealed)
+                                MicamTrace.logMiss(
+                                    camLabel,
+                                    "tx_102_sent",
+                                    bytes = sealed.size,
+                                    durMs = (System.currentTimeMillis() - connectStartedAtMs.get()).coerceAtLeast(0L),
+                                    err = if (ok) "" else "tx_failed",
+                                )
                             }
                         } else {
                             authed = false
+                            MicamTrace.logMiss(camLabel, "auth_err", durMs = dur, err = "rejected")
                             guard.markFailure(isAuthFailure = true)
                             emitState(_state.value.copy(status = StreamStatus.AUTH_EXPIRED))
                             onAuthRejected(camera.did)
@@ -588,6 +662,10 @@ class CameraStreamSession(
                 val payload = parseMediaPayload(frame.payload) ?: return
                 lastVideoFrameAtMs.set(System.currentTimeMillis())
                 watchdogRetried.set(false)
+                if (firstPacketLogged.compareAndSet(false, true)) {
+                    val dur = (System.currentTimeMillis() - connectStartedAtMs.get()).coerceAtLeast(0L)
+                    MicamTrace.logMiss(camLabel, "rx_first_packet", bytes = payload.bytes.size, durMs = dur)
+                }
                 decoder.submitFrame(payload.bytes, payload.ptsUs)
             }
 

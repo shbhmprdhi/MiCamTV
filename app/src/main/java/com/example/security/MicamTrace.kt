@@ -153,6 +153,34 @@ object MicamTrace {
         emit(formatHotkeyEvent(event, detail))
     }
 
+    fun logCs2(camLabel: String, step: String, code: String = "", durMs: Long = 0L, err: String = "") {
+        if (!isVerbose()) return
+        emit(formatCs2Event(camLabel, step, code, durMs, err))
+    }
+
+    fun logMiss(camLabel: String, step: String, bytes: Int? = null, durMs: Long = 0L, err: String = "") {
+        if (!isVerbose()) return
+        emit(formatMissEvent(camLabel, step, bytes, durMs, err))
+    }
+
+    fun logHevc(
+        camLabel: String,
+        step: String,
+        codec: String = "none",
+        hw: Boolean = false,
+        w: Int = 0,
+        h: Int = 0,
+        err: String = "",
+    ) {
+        if (!isVerbose()) return
+        emit(formatHevcEvent(camLabel, step, codec, hw, w, h, err))
+    }
+
+    fun logSurface(camLabel: String, step: String) {
+        if (!isVerbose()) return
+        emit(formatSurfaceEvent(camLabel, step))
+    }
+
     private fun emit(raw: String) {
         runCatching { Log.v(TAG, LogSanitizer.sanitize(raw)) }
     }
@@ -186,6 +214,64 @@ object MicamTrace {
     ): String = LogSanitizer.sanitize(
         "event=quality cam=${sanitizeCamLabel(camLabel)} req=$requested actual=$actual tx=$txCmd reason=$reason site=$site",
     )
+
+    fun formatCs2Event(
+        camLabel: String,
+        step: String,
+        code: String = "",
+        durMs: Long = 0L,
+        err: String = "",
+    ): String = LogSanitizer.sanitize(
+        buildString {
+            append("event=cs2 step=").append(step)
+            append(" cam=").append(sanitizeCamLabel(camLabel))
+            if (code.isNotBlank()) append(" code=").append(code.take(32))
+            append(" durMs=").append(durMs)
+            if (err.isNotBlank()) append(" err=").append(err.take(40))
+        },
+    )
+
+    fun formatMissEvent(
+        camLabel: String,
+        step: String,
+        bytes: Int? = null,
+        durMs: Long = 0L,
+        err: String = "",
+    ): String = LogSanitizer.sanitize(
+        buildString {
+            append("event=miss step=").append(step)
+            append(" cam=").append(sanitizeCamLabel(camLabel))
+            if (bytes != null) append(" bytes=").append(bytes)
+            append(" durMs=").append(durMs)
+            if (err.isNotBlank()) append(" err=").append(err.take(40))
+        },
+    )
+
+    fun formatHevcEvent(
+        camLabel: String,
+        step: String,
+        codec: String = "none",
+        hw: Boolean = false,
+        w: Int = 0,
+        h: Int = 0,
+        err: String = "",
+    ): String {
+        val safeCodec = codec.ifBlank { "none" }.replace(Regex("""\s+"""), "_")
+        return LogSanitizer.sanitize(
+            buildString {
+                append("event=hevc step=").append(step)
+                append(" cam=").append(sanitizeCamLabel(camLabel))
+                append(" codec=").append(safeCodec)
+                append(" hw=").append(hw)
+                append(" w=").append(w)
+                append(" h=").append(h)
+                if (err.isNotBlank()) append(" err=").append(err.take(40))
+            },
+        )
+    }
+
+    fun formatSurfaceEvent(camLabel: String, step: String): String =
+        LogSanitizer.sanitize("event=surface step=$step cam=${sanitizeCamLabel(camLabel)}")
 
     fun formatPerfEvent(
         camLabel: String,
