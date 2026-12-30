@@ -61,6 +61,35 @@ internal class DecoderStallPolicy {
 }
 
 /**
+ * Pure-Kotlin surface-attach decision policy so swapping surfaces never needlessly resets
+ * an active decoder's IDR gate or triggers a multi-second GOP wait.
+ */
+internal object SurfaceAttachPolicy {
+    enum class Action {
+        IGNORE,
+        DETACH_RELEASE,
+        SET_OUTPUT_SURFACE,
+        WAIT_IDR_RESET,
+        STORE_ONLY,
+    }
+
+    fun decide(
+        isSameSurface: Boolean,
+        isNull: Boolean,
+        isValid: Boolean,
+        hasActiveCodec: Boolean,
+        awaitingIdr: Boolean,
+    ): Action = when {
+        isSameSurface -> Action.IGNORE
+        isNull -> Action.DETACH_RELEASE
+        !isValid -> Action.IGNORE
+        hasActiveCodec -> Action.SET_OUTPUT_SURFACE
+        !awaitingIdr -> Action.WAIT_IDR_RESET
+        else -> Action.STORE_ONLY
+    }
+}
+
+/**
  * Single-threaded HandlerThread HEVC decoder actor per camera.
  * Implements HW-first selection, SW fallback (c2.android.hevc.decoder),
  * canonical 4-byte Annex-B normalization, strict IDR_QUEUE gate,
@@ -122,13 +151,66 @@ class HevcDecoderLadder(
     fun attachSurface(surface: Surface?) {
         handler.post {
             if (released) return@post
-            if (outputSurface === surface) return@post
-            outputSurface = surface
-            if (surface == null) {
-                releaseCodecInternal()
-            } else {
-                // Next IRAP+VPS+SPS+PPS will cleanly reconfigure onto the new Surface
-                idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
+            val codec = activeCodec
+            val action = SurfaceAttachPolicy.decide(
+                isSameSurface = outputSurface === surface,
+                isNull = surface == null,
+                isValid = surface?.isValid == true,
+                hasActiveCodec = codec != null,
+                awaitingIdr = idrGate.awaitingIdr,
+            )
+            when (action) {
+                SurfaceAttachPolicy.Action.IGNORE -> Unit
+                SurfaceAttachPolicy.Action.DETACH_RELEASE -> {
+                    outputSurface = null
+                    firstFrameReported = false
+                    lastRenderedAtMs = 0L
+                    releaseCodecInternal()
+                }
+                SurfaceAttachPolicy.Action.SET_OUTPUT_SURFACE -> {
+                    val targetSurface = surface ?: return@post
+                    val active = codec ?: return@post
+                    outputSurface = targetSurface
+                    val d = configuredDims
+                    val swapped = try {
+                        active.setOutputSurface(targetSurface)
+                        true
+                    } catch (e: Exception) {
+                        Log.w(TAG, LogSanitizer.sanitize("setOutputSurface failed: ${e.javaClass.simpleName}"))
+                        MicamTrace.logHevc(
+                            camLabel = camLabel,
+                            step = "surface_swap",
+                            codec = activeCodecName,
+                            hw = activeCodecIsHw,
+                            w = d?.width ?: 0,
+                            h = d?.height ?: 0,
+                            err = e.javaClass.simpleName,
+                        )
+                        false
+                    }
+                    if (swapped) {
+                        MicamTrace.logHevc(
+                            camLabel = camLabel,
+                            step = "surface_swap",
+                            codec = activeCodecName,
+                            hw = activeCodecIsHw,
+                            w = d?.width ?: 0,
+                            h = d?.height ?: 0,
+                        )
+                    } else {
+                        firstFrameReported = false
+                        lastRenderedAtMs = 0L
+                        releaseCodecInternal()
+                        idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
+                    }
+                }
+                SurfaceAttachPolicy.Action.WAIT_IDR_RESET -> {
+                    outputSurface = surface
+                    idrGate.reset(VideoDimensions(currentQuality.targetWidth, currentQuality.targetHeight))
+                }
+                SurfaceAttachPolicy.Action.STORE_ONLY -> {
+                    outputSurface = surface
+                }
             }
         }
     }

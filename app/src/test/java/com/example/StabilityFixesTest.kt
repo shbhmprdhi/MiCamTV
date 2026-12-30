@@ -2,6 +2,7 @@ package com.example
 
 import com.example.media.DecoderStallPolicy
 import com.example.media.HevcDecoderLadder
+import com.example.media.SurfaceAttachPolicy
 import com.example.protocol.cs2.Cs2Framing
 import com.example.protocol.cs2.GenerationDisconnectGuard
 import com.example.security.MicamTrace
@@ -132,6 +133,54 @@ class StabilityFixesTest {
         assertEquals(
             listOf(HotkeyTransitionPlanner.Step.StartSpotlight360p),
             stepsInactive,
+        )
+    }
+
+    @Test
+    fun surfaceTrackerRestoresBaseSurfaceWhenOverlayDetaches() {
+        data class FakeSurface(val tag: String)
+        val tracker = com.example.ui.SurfaceTracker<FakeSurface>()
+        val base = FakeSurface("fullscreen")
+        val overlay = FakeSurface("overlay")
+
+        assertTrue(tracker.attach("cam1", base))
+        assertEquals(base, tracker.get("cam1"))
+
+        tracker.attachOverlay("cam1", overlay)
+        assertEquals(overlay, tracker.get("cam1"))
+
+        // While overlay is active, detaching overlay must restore the still-live fullscreen surface.
+        val detach = tracker.detachOverlayIfSame("cam1", overlay)
+        assertTrue(detach.changed)
+        assertEquals(base, detach.fallbackSurface)
+        assertEquals(base, tracker.get("cam1"))
+    }
+
+    @Test
+    fun surfaceAttachPolicyPrefersSeamlessSwapWithoutResettingIdrGate() {
+        assertEquals(
+            SurfaceAttachPolicy.Action.IGNORE,
+            SurfaceAttachPolicy.decide(isSameSurface = true, isNull = false, isValid = true, hasActiveCodec = true, awaitingIdr = false),
+        )
+        assertEquals(
+            SurfaceAttachPolicy.Action.DETACH_RELEASE,
+            SurfaceAttachPolicy.decide(isSameSurface = false, isNull = true, isValid = false, hasActiveCodec = true, awaitingIdr = false),
+        )
+        assertEquals(
+            SurfaceAttachPolicy.Action.IGNORE,
+            SurfaceAttachPolicy.decide(isSameSurface = false, isNull = false, isValid = false, hasActiveCodec = true, awaitingIdr = false),
+        )
+        assertEquals(
+            SurfaceAttachPolicy.Action.SET_OUTPUT_SURFACE,
+            SurfaceAttachPolicy.decide(isSameSurface = false, isNull = false, isValid = true, hasActiveCodec = true, awaitingIdr = false),
+        )
+        assertEquals(
+            SurfaceAttachPolicy.Action.WAIT_IDR_RESET,
+            SurfaceAttachPolicy.decide(isSameSurface = false, isNull = false, isValid = true, hasActiveCodec = false, awaitingIdr = false),
+        )
+        assertEquals(
+            SurfaceAttachPolicy.Action.STORE_ONLY,
+            SurfaceAttachPolicy.decide(isSameSurface = false, isNull = false, isValid = true, hasActiveCodec = false, awaitingIdr = true),
         )
     }
 }

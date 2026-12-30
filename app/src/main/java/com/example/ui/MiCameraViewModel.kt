@@ -52,11 +52,23 @@ import java.util.concurrent.atomic.AtomicBoolean
  * detach a newer live Surface (e.g., when transitioning into floating Overlay PiP).
  */
 internal class SurfaceTracker<S : Any> {
+    data class OverlayDetachResult<S : Any>(
+        val changed: Boolean,
+        val fallbackSurface: S?,
+    )
+
     private val surfaces = HashMap<String, S>()
+    private val overlaySurfaces = HashMap<String, S>()
 
     @Synchronized
-    fun attach(cameraId: String, surface: S) {
+    fun attach(cameraId: String, surface: S): Boolean {
         surfaces[cameraId] = surface
+        return !overlaySurfaces.containsKey(cameraId)
+    }
+
+    @Synchronized
+    fun attachOverlay(cameraId: String, surface: S) {
+        overlaySurfaces[cameraId] = surface
     }
 
     @Synchronized
@@ -64,18 +76,36 @@ internal class SurfaceTracker<S : Any> {
         val current = surfaces[cameraId] ?: return false
         if (current !== surface) return false
         surfaces.remove(cameraId)
-        return true
+        return !overlaySurfaces.containsKey(cameraId)
     }
 
     @Synchronized
-    fun remove(cameraId: String): S? = surfaces.remove(cameraId)
+    fun detachOverlayIfSame(cameraId: String, surface: S): OverlayDetachResult<S> {
+        val current = overlaySurfaces[cameraId] ?: return OverlayDetachResult(changed = false, fallbackSurface = null)
+        if (current !== surface) return OverlayDetachResult(changed = false, fallbackSurface = null)
+        overlaySurfaces.remove(cameraId)
+        return OverlayDetachResult(changed = true, fallbackSurface = surfaces[cameraId])
+    }
 
     @Synchronized
-    fun get(cameraId: String): S? = surfaces[cameraId]
+    fun remove(cameraId: String): S? {
+        surfaces.remove(cameraId)
+        return overlaySurfaces[cameraId]
+    }
+
+    @Synchronized
+    fun removeOverlay(cameraId: String): S? {
+        overlaySurfaces.remove(cameraId)
+        return surfaces[cameraId]
+    }
+
+    @Synchronized
+    fun get(cameraId: String): S? = overlaySurfaces[cameraId] ?: surfaces[cameraId]
 
     @Synchronized
     fun clear() {
         surfaces.clear()
+        overlaySurfaces.clear()
     }
 }
 
@@ -468,9 +498,9 @@ class MiCameraViewModel(
         val ok = controller.showOrSwitch(
             cameraId = cam.did,
             label = cam.name,
-            onSurfaceChanged = { id, s -> attachCameraSurface(id, s) },
+            onSurfaceChanged = { id, s -> attachOverlayCameraSurface(id, s) },
             onSurfaceDestroyed = { id -> markCameraSurfaceDestroyed(id) },
-            onSurfaceDetached = { id, s -> detachCameraSurface(id, s) },
+            onSurfaceDetached = { id, s -> detachOverlayCameraSurface(id, s) },
         )
         if (ok) {
             pendingPipCameraId = cam.did
@@ -610,16 +640,44 @@ class MiCameraViewModel(
 
     fun attachCameraSurface(cameraId: String, surface: Surface?) {
         if (surface != null) {
-            surfaceTracker.attach(cameraId, surface)
+            if (surfaceTracker.attach(cameraId, surface)) {
+                sessions[cameraId]?.attachSurface(surface)
+            }
         } else {
-            surfaceTracker.remove(cameraId)
+            val activeOverlay = surfaceTracker.remove(cameraId)
+            if (activeOverlay == null) {
+                sessions[cameraId]?.attachSurface(null)
+            }
         }
-        sessions[cameraId]?.attachSurface(surface)
+    }
+
+    fun attachOverlayCameraSurface(cameraId: String, surface: Surface?) {
+        if (surface != null) {
+            surfaceTracker.attachOverlay(cameraId, surface)
+            sessions[cameraId]?.attachSurface(surface, step = "overlay_available")
+        } else {
+            val fallback = surfaceTracker.removeOverlay(cameraId)?.takeIf { it.isValid }
+            sessions[cameraId]?.attachSurface(
+                fallback,
+                step = if (fallback != null) "restore_base" else "null",
+            )
+        }
     }
 
     fun detachCameraSurface(cameraId: String, surface: Surface) {
         if (surfaceTracker.detachIfSame(cameraId, surface)) {
             sessions[cameraId]?.attachSurface(null)
+        }
+    }
+
+    fun detachOverlayCameraSurface(cameraId: String, surface: Surface) {
+        val result = surfaceTracker.detachOverlayIfSame(cameraId, surface)
+        if (result.changed) {
+            val fallback = result.fallbackSurface?.takeIf { it.isValid }
+            sessions[cameraId]?.attachSurface(
+                fallback,
+                step = if (fallback != null) "restore_base" else "null",
+            )
         }
     }
 

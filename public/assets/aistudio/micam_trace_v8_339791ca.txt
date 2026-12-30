@@ -1,0 +1,337 @@
+--------- beginning of main
+12-30 23:17:29.094 I/MediaCodec(14052): V received kWhatReleaseCompleted message in state RELEASING
+12-30 23:17:29.095 E/MediaCodec(14052): Released by resource manager
+12-30 23:17:29.096 W/MediaCodec(14052): no metrics handle found
+12-30 23:17:29.099 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::init c2.mtk.hevc.decoder===
+12-30 23:17:29.101 I/MediaCodec(14052): [0xd415c470]mIsVideo:1,mLogVidEnable:1,mLogAudEnable:0,mPrintTimes:10
+12-30 23:17:29.118 V/MiCamTrace(14052): event=surface step=available cam=cam1
+12-30 23:17:29.157 I/MediaCodec(14052): V received kWhatComponentAllocated message in state INITIALIZING
+12-30 23:17:29.160 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::configure===
+12-30 23:17:29.160 I/MediaCodec(14052): AMessage(what = 0x00000000) = {
+12-30 23:17:29.160 I/MediaCodec(14052):   int32_t low-latency = 1
+12-30 23:17:29.160 I/MediaCodec(14052):   string mime = "video/hevc"
+12-30 23:17:29.160 I/MediaCodec(14052):   int32_t width = 640
+12-30 23:17:29.160 I/MediaCodec(14052):   int32_t max-input-size = 1048576
+12-30 23:17:29.160 I/MediaCodec(14052):   int32_t height = 360
+12-30 23:17:29.160 I/MediaCodec(14052):   Buffer *csd-0 = 0xc2528fd0
+12-30 23:17:29.160 I/MediaCodec(14052): }
+12-30 23:17:29.161 I/MediaCodec(14052): [c2.mtk.hevc.decoder] setting surface generation to 14389262
+12-30 23:17:29.166 I/MediaCodec(14052): V received kWhatComponentConfigured message in state CONFIGURING
+12-30 23:17:29.171 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::start===
+12-30 23:17:29.207 I/MediaCodec(14052): V received kWhatStartCompleted message in state STARTING
+12-30 23:17:29.210 I/MediaCodec(14052): [0xd415c470][QIB]V, QIB:1/s, QIB num:1
+12-30 23:17:29.216 V/MiCamTrace(14052): event=hevc step=config cam=cam1 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 23:17:29.217 V/MiCamTrace(14052): event=quality cam=cam1 req=360p actual=640x360 tx=codec reason=hw_configured site=decoder
+12-30 23:17:29.607 V/MiCamTrace(14052): event=lifecycle name=onStop inPip=false overlay=true finishing=false
+12-30 23:17:29.743 V/MiCamTrace(14052): event=perf cam=cam1 res=360p codec=c2.mtk.hevc.decoder(HW) fps=10.5 drop=0 idrDrop=8 avgMs=1.9 maxMs=7.4 qDepth=1 heapMb=7.0 nativeMb=12.5
+12-30 23:17:33.898 I/MediaCodec(14052): [0xd415c470][QIB]V, QIB:3/s, QIB num:4
+12-30 23:17:33.901 I/MediaCodec(14052): [0xd415c470][ROB]V, ROB:1/s, ROB num:1
+12-30 23:17:34.745 V/MiCamTrace(14052): event=perf cam=cam1 res=360p codec=c2.mtk.hevc.decoder(HW) fps=2.6 drop=0 idrDrop=50 avgMs=2.3 maxMs=5.1 qDepth=1 heapMb=5.2 nativeMb=12.2
+12-30 23:17:34.906 I/MediaCodec(14052): [0xd415c470][QIB]V, QIB:13/s, QIB num:17
+12-30 23:17:34.907 I/MediaCodec(14052): [0xd415c470][ROB]V, ROB:14/s, ROB num:15
+12-30 23:17:35.933 I/MediaCodec(14052): [0xd415c470][QIB]V, QIB:13/s, QIB num:30
+12-30 23:17:35.934 I/MediaCodec(14052): [0xd415c470][ROB]V, ROB:13/s, ROB num:28
+12-30 23:17:36.990 I/MediaCodec(14052): [0xd415c470][QIB]V, QIB:13/s, QIB num:43
+12-30 23:17:36.991 I/MediaCodec(14052): [0xd415c470][ROB]V, ROB:13/s, ROB num:41
+12-30 23:17:38.032 I/MediaCodec(14052): [0xd415c470][QIB]V, QIB:13/s, QIB num:56
+12-30 23:17:38.033 I/MediaCodec(14052): [0xd415c470][ROB]V, ROB:13/s, ROB num:54
+12-30 23:17:38.691 D/MiCamHotkey(14052): action=PIP_MAIN key=185 scan=400
+12-30 23:17:38.691 V/MiCamTrace(14052): event=hotkey name=key_action action=PIP_MAIN key=185 scan=400
+12-30 23:17:38.692 V/MiCamTrace(14052): event=screen from=OverlayPiP to=OverlayPiP reason=hotkey_pip durMs=0
+12-30 23:17:38.693 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::stop===
+12-30 23:17:38.694 V/MiCamTrace(14052): event=quality cam=cam1 req=none actual=stopped tx=0x103 reason=pip_free_decoder site=hotkey_pip
+12-30 23:17:38.696 V/MiCamTrace(14052): event=quality cam=cam0 req=360p actual=pending tx=0x102 reason=pip_360p site=hotkey_pip
+12-30 23:17:38.696 I/MediaCodec(14052): V received kWhatStopCompleted message in state STOPPING
+12-30 23:17:38.697 V/MiCamTrace(14052): event=cs2 step=connect_start cam=cam0 durMs=0
+12-30 23:17:38.697 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::releaseAsync===
+12-30 23:17:38.703 V/MiCamTrace(14052): event=surface step=available cam=cam0
+12-30 23:17:38.713 I/MediaCodec(14052): V received kWhatReleaseCompleted message in state RELEASING
+12-30 23:17:38.716 W/MediaCodec(14052): no metrics handle found
+12-30 23:17:38.734 V/MiCamTrace(14052): event=cs2 step=connect_ok cam=cam0 code=tcp_cached durMs=37
+12-30 23:17:38.835 V/MiCamTrace(14052): event=miss step=auth_ok cam=cam0 durMs=139
+12-30 23:17:38.837 V/MiCamTrace(14052): event=miss step=tx_102_sent cam=cam0 bytes=58 durMs=140
+12-30 23:17:38.888 V/MiCamTrace(14052): event=miss step=rx_first_packet cam=cam0 bytes=18678 durMs=191
+12-30 23:17:38.891 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::init c2.mtk.hevc.decoder===
+12-30 23:17:38.891 I/MediaCodec(14052): [0xd41616b0]mIsVideo:1,mLogVidEnable:1,mLogAudEnable:0,mPrintTimes:10
+12-30 23:17:38.912 I/MediaCodec(14052): V received kWhatComponentAllocated message in state INITIALIZING
+12-30 23:17:38.915 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::configure===
+12-30 23:17:38.915 I/MediaCodec(14052): AMessage(what = 0x00000000) = {
+12-30 23:17:38.915 I/MediaCodec(14052):   int32_t low-latency = 1
+12-30 23:17:38.915 I/MediaCodec(14052):   string mime = "video/hevc"
+12-30 23:17:38.915 I/MediaCodec(14052):   int32_t width = 640
+12-30 23:17:38.915 I/MediaCodec(14052):   int32_t max-input-size = 1048576
+12-30 23:17:38.915 I/MediaCodec(14052):   int32_t height = 360
+12-30 23:17:38.915 I/MediaCodec(14052):   Buffer *csd-0 = 0xc2528bd0
+12-30 23:17:38.915 I/MediaCodec(14052): }
+12-30 23:17:38.915 I/MediaCodec(14052): [c2.mtk.hevc.decoder] setting surface generation to 14389263
+12-30 23:17:38.918 I/MediaCodec(14052): V received kWhatComponentConfigured message in state CONFIGURING
+12-30 23:17:38.919 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::start===
+12-30 23:17:38.934 I/MediaCodec(14052): V received kWhatStartCompleted message in state STARTING
+12-30 23:17:38.935 I/MediaCodec(14052): [0xd41616b0][QIB]V, QIB:1/s, QIB num:1
+12-30 23:17:38.938 V/MiCamTrace(14052): event=hevc step=config cam=cam0 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 23:17:38.939 V/MiCamTrace(14052): event=quality cam=cam0 req=360p actual=640x360 tx=codec reason=hw_configured site=decoder
+12-30 23:17:38.943 V/MiCamTrace(14052): event=miss step=rx_first_idr cam=cam0 bytes=18678 durMs=246
+12-30 23:17:38.968 I/MediaCodec(14052): [0xd41616b0][ROB]V, ROB:1/s, ROB num:1
+12-30 23:17:38.970 V/MiCamTrace(14052): event=hevc step=first_frame cam=cam0 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 23:17:38.971 V/MiCamTrace(14052): event=quality cam=cam0 req=360p actual=360p tx=rx_video reason=first_frame site=decoder
+12-30 23:17:39.989 I/MediaCodec(14052): [0xd41616b0][QIB]V, QIB:26/s, QIB num:27
+12-30 23:17:39.990 I/MediaCodec(14052): [0xd41616b0][ROB]V, ROB:24/s, ROB num:25
+12-30 23:17:41.006 I/MediaCodec(14052): [0xd41616b0][QIB]V, QIB:10/s, QIB num:37
+12-30 23:17:41.007 I/MediaCodec(14052): [0xd41616b0][ROB]V, ROB:10/s, ROB num:35
+12-30 23:17:42.102 I/MediaCodec(14052): [0xd41616b0][QIB]V, QIB:11/s, QIB num:48
+12-30 23:17:42.104 I/MediaCodec(14052): [0xd41616b0][ROB]V, ROB:11/s, ROB num:46
+12-30 23:17:43.181 I/MediaCodec(14052): [0xd41616b0][QIB]V, QIB:11/s, QIB num:59
+12-30 23:17:43.182 I/MediaCodec(14052): [0xd41616b0][ROB]V, ROB:11/s, ROB num:57
+12-30 23:17:44.002 V/MiCamTrace(14052): event=perf cam=cam0 res=360p codec=c2.mtk.hevc.decoder(HW) fps=12.5 drop=0 idrDrop=0 avgMs=2.1 maxMs=6.1 qDepth=1 heapMb=3.6 nativeMb=11.9
+12-30 23:17:44.016 D/MiCamHotkey(14052): action=PIP_GROUND key=184 scan=399
+12-30 23:17:44.016 V/MiCamTrace(14052): event=hotkey name=key_action action=PIP_GROUND key=184 scan=399
+12-30 23:17:44.017 V/MiCamTrace(14052): event=screen from=OverlayPiP to=OverlayPiP reason=hotkey_pip durMs=0
+12-30 23:17:44.019 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::stop===
+12-30 23:17:44.019 V/MiCamTrace(14052): event=quality cam=cam0 req=none actual=stopped tx=0x103 reason=pip_free_decoder site=hotkey_pip
+12-30 23:17:44.021 I/MediaCodec(14052): V received kWhatStopCompleted message in state STOPPING
+12-30 23:17:44.022 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::releaseAsync===
+12-30 23:17:44.023 V/MiCamTrace(14052): event=quality cam=cam1 req=360p actual=pending tx=0x102 reason=pip_360p site=hotkey_pip
+12-30 23:17:44.024 V/MiCamTrace(14052): event=cs2 step=connect_start cam=cam1 durMs=0
+12-30 23:17:44.026 V/MiCamTrace(14052): event=surface step=null cam=cam0
+12-30 23:17:44.027 V/MiCamTrace(14052): event=surface step=available cam=cam1
+12-30 23:17:44.042 I/MediaCodec(14052): V received kWhatReleaseCompleted message in state RELEASING
+12-30 23:17:44.044 W/MediaCodec(14052): no metrics handle found
+12-30 23:17:44.055 V/MiCamTrace(14052): event=cs2 step=connect_ok cam=cam1 code=tcp_cached durMs=31
+12-30 23:17:44.150 V/MiCamTrace(14052): event=miss step=auth_ok cam=cam1 durMs=126
+12-30 23:17:44.151 V/MiCamTrace(14052): event=miss step=tx_102_sent cam=cam1 bytes=58 durMs=127
+12-30 23:17:44.245 V/MiCamTrace(14052): event=miss step=rx_first_packet cam=cam1 bytes=39438 durMs=221
+12-30 23:17:44.248 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::init c2.mtk.hevc.decoder===
+12-30 23:17:44.248 I/MediaCodec(14052): [0xd41616b0]mIsVideo:1,mLogVidEnable:1,mLogAudEnable:0,mPrintTimes:10
+12-30 23:17:44.270 I/MediaCodec(14052): V received kWhatComponentAllocated message in state INITIALIZING
+12-30 23:17:44.273 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::configure===
+12-30 23:17:44.273 I/MediaCodec(14052): AMessage(what = 0x00000000) = {
+12-30 23:17:44.273 I/MediaCodec(14052):   int32_t low-latency = 1
+12-30 23:17:44.273 I/MediaCodec(14052):   string mime = "video/hevc"
+12-30 23:17:44.273 I/MediaCodec(14052):   int32_t width = 640
+12-30 23:17:44.273 I/MediaCodec(14052):   int32_t max-input-size = 1048576
+12-30 23:17:44.273 I/MediaCodec(14052):   int32_t height = 360
+12-30 23:17:44.273 I/MediaCodec(14052):   Buffer *csd-0 = 0xc2529910
+12-30 23:17:44.273 I/MediaCodec(14052): }
+12-30 23:17:44.273 I/MediaCodec(14052): [c2.mtk.hevc.decoder] setting surface generation to 14389264
+12-30 23:17:44.276 I/MediaCodec(14052): V received kWhatComponentConfigured message in state CONFIGURING
+12-30 23:17:44.277 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::start===
+12-30 23:17:44.293 I/MediaCodec(14052): V received kWhatStartCompleted message in state STARTING
+12-30 23:17:44.294 I/MediaCodec(14052): [0xd41616b0][QIB]V, QIB:1/s, QIB num:1
+12-30 23:17:44.296 V/MiCamTrace(14052): event=hevc step=config cam=cam1 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 23:17:44.298 V/MiCamTrace(14052): event=quality cam=cam1 req=360p actual=640x360 tx=codec reason=hw_configured site=decoder
+12-30 23:17:44.302 V/MiCamTrace(14052): event=miss step=rx_first_idr cam=cam1 bytes=39438 durMs=278
+12-30 23:17:44.323 I/MediaCodec(14052): [0xd41616b0][ROB]V, ROB:1/s, ROB num:1
+12-30 23:17:44.324 V/MiCamTrace(14052): event=hevc step=first_frame cam=cam1 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 23:17:44.326 V/MiCamTrace(14052): event=quality cam=cam1 req=360p actual=360p tx=rx_video reason=first_frame site=decoder
+12-30 23:17:45.341 I/MediaCodec(14052): [0xd41616b0][QIB]V, QIB:24/s, QIB num:25
+12-30 23:17:45.342 I/MediaCodec(14052): [0xd41616b0][ROB]V, ROB:22/s, ROB num:23
+12-30 23:17:46.385 I/MediaCodec(14052): [0xd41616b0][QIB]V, QIB:13/s, QIB num:38
+12-30 23:17:46.386 I/MediaCodec(14052): [0xd41616b0][ROB]V, ROB:13/s, ROB num:36
+12-30 23:17:47.286 D/MiCamHotkey(14052): action=STOP_ALL key=183 scan=398
+12-30 23:17:47.286 V/MiCamTrace(14052): event=hotkey name=key_action action=STOP_ALL key=183 scan=398
+12-30 23:17:47.289 D/MiCamHotkey(14052): STOP_ALL: hadActivity=true inPip=true tasksFound=0
+12-30 23:17:47.290 V/MiCamTrace(14052): event=hotkey name=stop_all STOP_ALL: hadActivity=true inPip=true tasksFound=0
+12-30 23:17:47.293 V/MiCamTrace(14052): event=surface step=destroyed cam=cam1
+12-30 23:17:47.297 V/MiCamTrace(14052): event=surface step=null cam=cam1
+12-30 23:17:47.298 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::stop===
+12-30 23:17:47.303 I/MediaCodec(14052): V received kWhatStopCompleted message in state STOPPING
+12-30 23:17:47.304 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::releaseAsync===
+12-30 23:17:47.326 V/MiCamTrace(14052): event=quality cam=cam1 req=none actual=stopped tx=0x103 reason=stop_all site=onCleared
+12-30 23:17:47.326 I/MediaCodec(14052): V received kWhatReleaseCompleted message in state RELEASING
+12-30 23:17:47.329 W/MediaCodec(14052): no metrics handle found
+12-30 23:17:47.335 V/MiCamTrace(14052): event=lifecycle name=onDestroy cfg=false
+12-30 23:17:49.783 D/MiCamHotkey(14052): action=OPEN_SPOTLIGHT key=186 scan=401
+12-30 23:17:49.783 V/MiCamTrace(14052): event=hotkey name=key_action action=OPEN_SPOTLIGHT key=186 scan=401
+12-30 23:17:49.823 V/MiCamTrace(14052): event=lifecycle name=onCreate hasSaved=false
+12-30 23:17:49.834 V/MiCamTrace(14052): event=screen from=Spotlight to=Spotlight reason=hotkey_blue durMs=0
+12-30 23:17:49.836 V/MiCamTrace(14052): event=quality cam=cam0 req=360p actual=pending tx=0x102 reason=spotlight_cap site=hotkey_blue
+12-30 23:17:49.836 V/MiCamTrace(14052): event=cs2 step=connect_start cam=cam0 durMs=0
+12-30 23:17:49.838 V/MiCamTrace(14052): event=quality cam=cam1 req=360p actual=pending tx=0x102 reason=spotlight_cap site=hotkey_blue
+12-30 23:17:49.839 V/MiCamTrace(14052): event=cs2 step=connect_start cam=cam1 durMs=0
+12-30 23:17:49.842 V/MiCamTrace(14052): event=lifecycle name=onStart inPip=false overlay=false
+12-30 23:17:49.870 V/MiCamTrace(14052): event=cs2 step=connect_ok cam=cam0 code=tcp_cached durMs=33
+12-30 23:17:49.874 V/MiCamTrace(14052): event=cs2 step=connect_ok cam=cam1 code=tcp_cached durMs=35
+12-30 23:17:49.919 V/MiCamTrace(14052): event=surface step=available cam=cam1
+12-30 23:17:49.921 V/MiCamTrace(14052): event=surface step=available cam=cam0
+12-30 23:17:49.967 V/MiCamTrace(14052): event=miss step=auth_ok cam=cam1 durMs=128
+12-30 23:17:49.968 V/MiCamTrace(14052): event=miss step=tx_102_sent cam=cam1 bytes=58 durMs=129
+12-30 23:17:50.020 V/MiCamTrace(14052): event=miss step=auth_ok cam=cam0 durMs=181
+12-30 23:17:50.021 V/MiCamTrace(14052): event=miss step=tx_102_sent cam=cam0 bytes=58 durMs=184
+12-30 23:17:50.071 V/MiCamTrace(14052): event=miss step=rx_first_packet cam=cam0 bytes=18650 durMs=234
+12-30 23:17:50.074 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::init c2.mtk.hevc.decoder===
+12-30 23:17:50.074 I/MediaCodec(14052): [0xd41616b0]mIsVideo:1,mLogVidEnable:1,mLogAudEnable:0,mPrintTimes:10
+12-30 23:17:50.104 I/MediaCodec(14052): V received kWhatComponentAllocated message in state INITIALIZING
+12-30 23:17:50.106 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::configure===
+12-30 23:17:50.106 I/MediaCodec(14052): AMessage(what = 0x00000000) = {
+12-30 23:17:50.106 I/MediaCodec(14052):   int32_t low-latency = 1
+12-30 23:17:50.106 I/MediaCodec(14052):   string mime = "video/hevc"
+12-30 23:17:50.106 I/MediaCodec(14052):   int32_t width = 640
+12-30 23:17:50.106 I/MediaCodec(14052):   int32_t max-input-size = 1048576
+12-30 23:17:50.106 I/MediaCodec(14052):   int32_t height = 360
+12-30 23:17:50.106 I/MediaCodec(14052):   Buffer *csd-0 = 0xc2517b10
+12-30 23:17:50.106 I/MediaCodec(14052): }
+12-30 23:17:50.107 I/MediaCodec(14052): [c2.mtk.hevc.decoder] setting surface generation to 14389265
+12-30 23:17:50.110 I/MediaCodec(14052): V received kWhatComponentConfigured message in state CONFIGURING
+12-30 23:17:50.110 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::start===
+12-30 23:17:50.127 I/MediaCodec(14052): V received kWhatStartCompleted message in state STARTING
+12-30 23:17:50.128 I/MediaCodec(14052): [0xd41616b0][QIB]V, QIB:1/s, QIB num:1
+12-30 23:17:50.131 V/MiCamTrace(14052): event=hevc step=config cam=cam0 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 23:17:50.133 V/MiCamTrace(14052): event=quality cam=cam0 req=360p actual=640x360 tx=codec reason=hw_configured site=decoder
+12-30 23:17:50.138 V/MiCamTrace(14052): event=miss step=rx_first_idr cam=cam0 bytes=18650 durMs=301
+12-30 23:17:50.230 I/MediaCodec(14052): [0xd41616b0][ROB]V, ROB:1/s, ROB num:1
+12-30 23:17:50.236 V/MiCamTrace(14052): event=miss step=rx_first_packet cam=cam1 bytes=39519 durMs=393
+12-30 23:17:50.236 V/MiCamTrace(14052): event=hevc step=first_frame cam=cam0 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 23:17:50.238 V/MiCamTrace(14052): event=quality cam=cam0 req=360p actual=360p tx=rx_video reason=first_frame site=decoder
+12-30 23:17:50.239 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::init c2.mtk.hevc.decoder===
+12-30 23:17:50.239 I/MediaCodec(14052): [0xd415c470]mIsVideo:1,mLogVidEnable:1,mLogAudEnable:0,mPrintTimes:10
+12-30 23:17:50.266 I/MediaCodec(14052): V received kWhatComponentAllocated message in state INITIALIZING
+12-30 23:17:50.271 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::configure===
+12-30 23:17:50.271 I/MediaCodec(14052): AMessage(what = 0x00000000) = {
+12-30 23:17:50.271 I/MediaCodec(14052):   int32_t low-latency = 1
+12-30 23:17:50.271 I/MediaCodec(14052):   string mime = "video/hevc"
+12-30 23:17:50.271 I/MediaCodec(14052):   int32_t width = 640
+12-30 23:17:50.271 I/MediaCodec(14052):   int32_t max-input-size = 1048576
+12-30 23:17:50.271 I/MediaCodec(14052):   int32_t height = 360
+12-30 23:17:50.271 I/MediaCodec(14052):   Buffer *csd-0 = 0xc2506c50
+12-30 23:17:50.271 I/MediaCodec(14052): }
+12-30 23:17:50.271 I/MediaCodec(14052): [c2.mtk.hevc.decoder] setting surface generation to 14389266
+12-30 23:17:50.275 I/MediaCodec(14052): V received kWhatComponentConfigured message in state CONFIGURING
+12-30 23:17:50.275 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::start===
+12-30 23:17:50.292 I/MediaCodec(14052): V received kWhatStartCompleted message in state STARTING
+12-30 23:17:50.293 I/MediaCodec(14052): [0xd415c470][QIB]V, QIB:1/s, QIB num:1
+12-30 23:17:50.296 V/MiCamTrace(14052): event=hevc step=config cam=cam1 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 23:17:50.297 V/MiCamTrace(14052): event=quality cam=cam1 req=360p actual=640x360 tx=codec reason=hw_configured site=decoder
+12-30 23:17:50.300 V/MiCamTrace(14052): event=miss step=rx_first_idr cam=cam1 bytes=39519 durMs=462
+12-30 23:17:50.331 I/MediaCodec(14052): [0xd41616b0][ROB]V, ROB:1/s, ROB num:1
+12-30 23:17:50.338 V/MiCamTrace(14052): event=hevc step=first_frame cam=cam1 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 23:17:50.340 V/MiCamTrace(14052): event=quality cam=cam1 req=360p actual=360p tx=rx_video reason=first_frame site=decoder
+12-30 23:17:51.324 I/MediaCodec(14052): [0xd41616b0][QIB]V, QIB:26/s, QIB num:27
+12-30 23:17:51.366 I/MediaCodec(14052): [0xd415c470][ROB]V, ROB:25/s, ROB num:26
+12-30 23:17:52.337 I/MediaCodec(14052): [0xd415c470][QIB]V, QIB:22/s, QIB num:49
+12-30 23:17:52.419 I/MediaCodec(14052): [0xd415c470][ROB]V, ROB:23/s, ROB num:49
+12-30 23:17:52.967 D/MiCamHotkey(14052): action=STOP_ALL key=183 scan=398
+12-30 23:17:52.968 V/MiCamTrace(14052): event=hotkey name=key_action action=STOP_ALL key=183 scan=398
+12-30 23:17:52.975 D/MiCamHotkey(14052): STOP_ALL: hadActivity=true inPip=false tasksFound=0
+12-30 23:17:52.976 V/MiCamTrace(14052): event=hotkey name=stop_all STOP_ALL: hadActivity=true inPip=false tasksFound=0
+12-30 23:17:53.384 I/MediaCodec(14052): [0xd415c470][QIB]V, QIB:24/s, QIB num:73
+12-30 23:17:53.425 I/MediaCodec(14052): [0xd41616b0][ROB]V, ROB:23/s, ROB num:72
+12-30 23:17:53.560 V/MiCamTrace(14052): event=lifecycle name=onStop inPip=false overlay=false finishing=true
+12-30 23:17:53.562 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::stop===
+12-30 23:17:53.563 V/MiCamTrace(14052): event=quality cam=cam0 req=none actual=stopped tx=0x103 reason=stop_all site=onStop
+12-30 23:17:53.564 I/MediaCodec(14052): V received kWhatStopCompleted message in state STOPPING
+12-30 23:17:53.566 I/MediaCodec(14052): [0xd41616b0]===V MediaCodec::releaseAsync===
+12-30 23:17:53.573 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::stop===
+12-30 23:17:53.575 V/MiCamTrace(14052): event=quality cam=cam1 req=none actual=stopped tx=0x103 reason=stop_all site=onStop
+12-30 23:17:53.580 I/MediaCodec(14052): V received kWhatStopCompleted message in state STOPPING
+12-30 23:17:53.585 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::releaseAsync===
+12-30 23:17:53.588 V/MiCamTrace(14052): event=surface step=destroyed cam=cam0
+12-30 23:17:53.589 V/MiCamTrace(14052): event=surface step=null cam=cam0
+12-30 23:17:53.591 I/MediaCodec(14052): V received kWhatReleaseCompleted message in state RELEASING
+12-30 23:17:53.593 W/MediaCodec(14052): no metrics handle found
+12-30 23:17:53.594 V/MiCamTrace(14052): event=surface step=destroyed cam=cam1
+12-30 23:17:53.595 V/MiCamTrace(14052): event=surface step=null cam=cam1
+12-30 23:17:53.608 V/MiCamTrace(14052): event=lifecycle name=onDestroy cfg=false
+12-30 23:17:53.611 I/MediaCodec(14052): V received kWhatReleaseCompleted message in state RELEASING
+12-30 23:17:53.613 W/MediaCodec(14052): no metrics handle found
+12-30 23:18:03.947 D/MiCamHotkey(14052): action=OPEN_SPOTLIGHT key=186 scan=401
+12-30 23:18:03.947 V/MiCamTrace(14052): event=hotkey name=key_action action=OPEN_SPOTLIGHT key=186 scan=401
+12-30 23:18:03.990 V/MiCamTrace(14052): event=lifecycle name=onCreate hasSaved=false
+12-30 23:18:04.002 V/MiCamTrace(14052): event=screen from=Spotlight to=Spotlight reason=hotkey_blue durMs=0
+12-30 23:18:04.004 V/MiCamTrace(14052): event=quality cam=cam0 req=360p actual=pending tx=0x102 reason=spotlight_cap site=hotkey_blue
+12-30 23:18:04.004 V/MiCamTrace(14052): event=cs2 step=connect_start cam=cam0 durMs=0
+12-30 23:18:04.006 V/MiCamTrace(14052): event=quality cam=cam1 req=360p actual=pending tx=0x102 reason=spotlight_cap site=hotkey_blue
+12-30 23:18:04.007 V/MiCamTrace(14052): event=cs2 step=connect_start cam=cam1 durMs=0
+12-30 23:18:04.009 V/MiCamTrace(14052): event=lifecycle name=onStart inPip=false overlay=false
+12-30 23:18:04.036 V/MiCamTrace(14052): event=cs2 step=connect_ok cam=cam1 code=tcp_cached durMs=29
+12-30 23:18:04.039 V/MiCamTrace(14052): event=cs2 step=connect_ok cam=cam0 code=tcp_cached durMs=34
+12-30 23:18:04.077 V/MiCamTrace(14052): event=surface step=available cam=cam1
+12-30 23:18:04.080 V/MiCamTrace(14052): event=surface step=available cam=cam0
+12-30 23:18:04.137 V/MiCamTrace(14052): event=miss step=auth_ok cam=cam0 durMs=133
+12-30 23:18:04.138 V/MiCamTrace(14052): event=miss step=tx_102_sent cam=cam0 bytes=58 durMs=134
+12-30 23:18:04.174 V/MiCamTrace(14052): event=miss step=auth_ok cam=cam1 durMs=167
+12-30 23:18:04.175 V/MiCamTrace(14052): event=miss step=tx_102_sent cam=cam1 bytes=58 durMs=168
+12-30 23:18:04.353 V/MiCamTrace(14052): event=miss step=rx_first_packet cam=cam1 bytes=39384 durMs=347
+12-30 23:18:04.357 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::init c2.mtk.hevc.decoder===
+12-30 23:18:04.357 I/MediaCodec(14052): [0xd415c470]mIsVideo:1,mLogVidEnable:1,mLogAudEnable:0,mPrintTimes:10
+12-30 23:18:04.381 I/MediaCodec(14052): V received kWhatComponentAllocated message in state INITIALIZING
+12-30 23:18:04.384 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::configure===
+12-30 23:18:04.384 I/MediaCodec(14052): AMessage(what = 0x00000000) = {
+12-30 23:18:04.384 I/MediaCodec(14052):   int32_t low-latency = 1
+12-30 23:18:04.384 I/MediaCodec(14052):   string mime = "video/hevc"
+12-30 23:18:04.384 I/MediaCodec(14052):   int32_t width = 640
+12-30 23:18:04.384 I/MediaCodec(14052):   int32_t max-input-size = 1048576
+12-30 23:18:04.384 I/MediaCodec(14052):   int32_t height = 360
+12-30 23:18:04.384 I/MediaCodec(14052):   Buffer *csd-0 = 0xc2513150
+12-30 23:18:04.384 I/MediaCodec(14052): }
+12-30 23:18:04.385 I/MediaCodec(14052): [c2.mtk.hevc.decoder] setting surface generation to 14389267
+12-30 23:18:04.389 I/MediaCodec(14052): V received kWhatComponentConfigured message in state CONFIGURING
+12-30 23:18:04.390 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::start===
+12-30 23:18:04.409 I/MediaCodec(14052): V received kWhatStartCompleted message in state STARTING
+12-30 23:18:04.410 I/MediaCodec(14052): [0xd415c470][QIB]V, QIB:1/s, QIB num:1
+12-30 23:18:04.413 V/MiCamTrace(14052): event=hevc step=config cam=cam1 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 23:18:04.414 V/MiCamTrace(14052): event=quality cam=cam1 req=360p actual=640x360 tx=codec reason=hw_configured site=decoder
+12-30 23:18:04.422 V/MiCamTrace(14052): event=miss step=rx_first_packet cam=cam0 bytes=18755 durMs=416
+12-30 23:18:04.422 V/MiCamTrace(14052): event=miss step=rx_first_idr cam=cam1 bytes=39384 durMs=415
+12-30 23:18:04.428 I/MediaCodec(14052): [0xd4163fd0]===V MediaCodec::init c2.mtk.hevc.decoder===
+12-30 23:18:04.428 I/MediaCodec(14052): [0xd4163fd0]mIsVideo:1,mLogVidEnable:1,mLogAudEnable:0,mPrintTimes:10
+12-30 23:18:04.457 I/MediaCodec(14052): V received kWhatComponentAllocated message in state INITIALIZING
+12-30 23:18:04.459 I/MediaCodec(14052): [0xd4163fd0]===V MediaCodec::configure===
+12-30 23:18:04.459 I/MediaCodec(14052): AMessage(what = 0x00000000) = {
+12-30 23:18:04.459 I/MediaCodec(14052):   int32_t low-latency = 1
+12-30 23:18:04.459 I/MediaCodec(14052):   string mime = "video/hevc"
+12-30 23:18:04.459 I/MediaCodec(14052):   int32_t width = 640
+12-30 23:18:04.459 I/MediaCodec(14052):   int32_t max-input-size = 1048576
+12-30 23:18:04.459 I/MediaCodec(14052):   int32_t height = 360
+12-30 23:18:04.459 I/MediaCodec(14052):   Buffer *csd-0 = 0xc250eb10
+12-30 23:18:04.459 I/MediaCodec(14052): }
+12-30 23:18:04.460 I/MediaCodec(14052): [c2.mtk.hevc.decoder] setting surface generation to 14389268
+12-30 23:18:04.462 I/MediaCodec(14052): V received kWhatComponentConfigured message in state CONFIGURING
+12-30 23:18:04.463 I/MediaCodec(14052): [0xd4163fd0]===V MediaCodec::start===
+12-30 23:18:04.465 I/MediaCodec(14052): [0xd415c470][QIB]V, QIB:1/s, QIB num:1
+12-30 23:18:04.466 I/MediaCodec(14052): [0xd415c470][ROB]V, ROB:1/s, ROB num:1
+12-30 23:18:04.469 V/MiCamTrace(14052): event=hevc step=first_frame cam=cam1 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 23:18:04.472 V/MiCamTrace(14052): event=quality cam=cam1 req=360p actual=360p tx=rx_video reason=first_frame site=decoder
+12-30 23:18:04.486 I/MediaCodec(14052): V received kWhatStartCompleted message in state STARTING
+12-30 23:18:04.490 V/MiCamTrace(14052): event=hevc step=config cam=cam0 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 23:18:04.493 V/MiCamTrace(14052): event=quality cam=cam0 req=360p actual=640x360 tx=codec reason=hw_configured site=decoder
+12-30 23:18:04.497 V/MiCamTrace(14052): event=miss step=rx_first_idr cam=cam0 bytes=18755 durMs=492
+12-30 23:18:04.594 V/MiCamTrace(14052): event=hevc step=first_frame cam=cam0 codec=c2.mtk.hevc.decoder hw=true w=640 h=360
+12-30 23:18:04.596 V/MiCamTrace(14052): event=quality cam=cam0 req=360p actual=360p tx=rx_video reason=first_frame site=decoder
+12-30 23:18:05.479 I/MediaCodec(14052): [0xd4163fd0][QIB]V, QIB:25/s, QIB num:26
+12-30 23:18:05.480 I/MediaCodec(14052): [0xd4163fd0][ROB]V, ROB:24/s, ROB num:25
+12-30 23:18:06.485 I/MediaCodec(14052): [0xd415c470][QIB]V, QIB:22/s, QIB num:48
+12-30 23:18:06.486 I/MediaCodec(14052): [0xd415c470][ROB]V, ROB:22/s, ROB num:47
+12-30 23:18:07.486 I/MediaCodec(14052): [0xd4163fd0][QIB]V, QIB:23/s, QIB num:71
+12-30 23:18:07.487 I/MediaCodec(14052): [0xd4163fd0][ROB]V, ROB:23/s, ROB num:70
+12-30 23:18:08.488 I/MediaCodec(14052): [0xd4163fd0][QIB]V, QIB:22/s, QIB num:93
+12-30 23:18:08.489 I/MediaCodec(14052): [0xd4163fd0][ROB]V, ROB:22/s, ROB num:92
+12-30 23:18:09.499 I/MediaCodec(14052): [0xd4163fd0][QIB]V, QIB:23/s, QIB num:116
+12-30 23:18:09.500 I/MediaCodec(14052): [0xd4163fd0][ROB]V, ROB:23/s, ROB num:115
+12-30 23:18:09.536 V/MiCamTrace(14052): event=perf cam=cam1 res=360p codec=c2.mtk.hevc.decoder(HW) fps=12.4 drop=0 idrDrop=0 avgMs=2.1 maxMs=7.7 qDepth=1 heapMb=6.6 nativeMb=12.8
+12-30 23:18:09.595 V/MiCamTrace(14052): event=perf cam=cam0 res=360p codec=c2.mtk.hevc.decoder(HW) fps=10.0 drop=0 idrDrop=0 avgMs=1.9 maxMs=5.9 qDepth=1 heapMb=6.6 nativeMb=12.8
+12-30 23:18:10.504 I/MediaCodec(14052): [0xd415c470][QIB]V, QIB:22/s, QIB num:138
+12-30 23:18:10.505 I/MediaCodec(14052): [0xd415c470][ROB]V, ROB:22/s, ROB num:137
+12-30 23:18:11.293 D/MiCamHotkey(14052): action=STOP_ALL key=183 scan=398
+12-30 23:18:11.293 V/MiCamTrace(14052): event=hotkey name=key_action action=STOP_ALL key=183 scan=398
+12-30 23:18:11.301 D/MiCamHotkey(14052): STOP_ALL: hadActivity=true inPip=false tasksFound=0
+12-30 23:18:11.301 V/MiCamTrace(14052): event=hotkey name=stop_all STOP_ALL: hadActivity=true inPip=false tasksFound=0
+12-30 23:18:11.535 I/MediaCodec(14052): [0xd415c470][QIB]V, QIB:24/s, QIB num:162
+12-30 23:18:11.536 I/MediaCodec(14052): [0xd415c470][ROB]V, ROB:24/s, ROB num:161
+12-30 23:18:11.859 V/MiCamTrace(14052): event=lifecycle name=onStop inPip=false overlay=false finishing=true
+12-30 23:18:11.862 I/MediaCodec(14052): [0xd4163fd0]===V MediaCodec::stop===
+12-30 23:18:11.862 V/MiCamTrace(14052): event=quality cam=cam0 req=none actual=stopped tx=0x103 reason=stop_all site=onStop
+12-30 23:18:11.865 V/MiCamTrace(14052): event=quality cam=cam1 req=none actual=stopped tx=0x103 reason=stop_all site=onStop
+12-30 23:18:11.868 I/MediaCodec(14052): V received kWhatStopCompleted message in state STOPPING
+12-30 23:18:11.870 V/MiCamTrace(14052): event=surface step=destroyed cam=cam0
+12-30 23:18:11.870 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::stop===
+12-30 23:18:11.871 I/MediaCodec(14052): [0xd4163fd0]===V MediaCodec::releaseAsync===
+12-30 23:18:11.873 V/MiCamTrace(14052): event=surface step=null cam=cam0
+12-30 23:18:11.876 V/MiCamTrace(14052): event=surface step=destroyed cam=cam1
+12-30 23:18:11.877 V/MiCamTrace(14052): event=surface step=null cam=cam1
+12-30 23:18:11.880 I/MediaCodec(14052): V received kWhatStopCompleted message in state STOPPING
+12-30 23:18:11.881 I/MediaCodec(14052): [0xd415c470]===V MediaCodec::releaseAsync===
+12-30 23:18:11.887 V/MiCamTrace(14052): event=lifecycle name=onDestroy cfg=false
+12-30 23:18:11.899 I/MediaCodec(14052): V received kWhatReleaseCompleted message in state RELEASING
+12-30 23:18:11.901 W/MediaCodec(14052): no metrics handle found
+12-30 23:18:11.908 I/MediaCodec(14052): V received kWhatReleaseCompleted message in state RELEASING
+12-30 23:18:11.911 W/MediaCodec(14052): no metrics handle found
