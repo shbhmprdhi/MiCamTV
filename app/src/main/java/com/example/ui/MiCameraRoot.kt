@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.example.ui.screens.AccessibilitySetupDialog
 import com.example.ui.screens.FullscreenOrPtzScreen
 import com.example.ui.screens.QrLoginScreen
 import com.example.ui.screens.SpotlightScreen
@@ -52,6 +53,8 @@ fun MiCameraRoot(
                     streamStates = uiState.streamStates,
                     isRefreshing = uiState.isRefreshingCameras,
                     loadError = uiState.cameraLoadError,
+                    accessibilityEnabled = uiState.accessibilityEnabled,
+                    onOpenAccessibilitySetup = viewModel::openAccessibilityDialog,
                     onSwapCameras = viewModel::swapSpotlightCameras,
                     onOpenFullscreen = viewModel::openFullscreen,
                     onOpenUtilityMenu = viewModel::openUtilityMenu,
@@ -99,10 +102,19 @@ fun MiCameraRoot(
 
         if (uiState.utilityMenuOpen && !uiState.isInPipMode) {
             UtilityMenuDialog(
+                showAccessibilitySetup = !uiState.accessibilityEnabled,
+                onOpenAccessibilitySetup = viewModel::openAccessibilityDialog,
                 onRefreshCameras = viewModel::refreshCamerasManual,
                 onCheckUpdates = viewModel::checkUpdatesManual,
                 onSignOut = viewModel::signOut,
                 onDismiss = viewModel::closeUtilityMenu,
+            )
+        }
+
+        if (uiState.accessibilityDialogOpen && !uiState.isInPipMode) {
+            AccessibilitySetupDialog(
+                onOpenSettings = viewModel::openAccessibilitySettings,
+                onDismiss = viewModel::closeAccessibilityDialog,
             )
         }
 

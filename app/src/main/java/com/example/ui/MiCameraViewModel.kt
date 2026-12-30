@@ -75,6 +75,8 @@ data class MainUiState(
     val toastMessage: String? = null,
     val isInPipMode: Boolean = false,
     val suppressControlsForDirectPip: Boolean = false,
+    val accessibilityEnabled: Boolean = true,
+    val accessibilityDialogOpen: Boolean = false,
 ) {
     val primaryCamera: CameraRecord?
         get() = cameras.getOrNull(primaryCameraIndex.coerceIn(0, (cameras.size - 1).coerceAtLeast(0)))
@@ -407,6 +409,28 @@ class MiCameraViewModel(
 
     fun closeUtilityMenu() {
         _uiState.update { it.copy(utilityMenuOpen = false) }
+    }
+
+    fun updateAccessibilityEnabled(enabled: Boolean) {
+        _uiState.update { state ->
+            state.copy(
+                accessibilityEnabled = enabled,
+                accessibilityDialogOpen = if (enabled) false else state.accessibilityDialogOpen,
+            )
+        }
+    }
+
+    fun openAccessibilityDialog() {
+        _uiState.update { it.copy(utilityMenuOpen = false, accessibilityDialogOpen = true) }
+    }
+
+    fun closeAccessibilityDialog() {
+        _uiState.update { it.copy(accessibilityDialogOpen = false) }
+    }
+
+    fun openAccessibilitySettings() {
+        _uiState.update { it.copy(accessibilityDialogOpen = false) }
+        _effects.tryEmit(MainEffect.LaunchIntent(HotkeyController.buildAccessibilitySettingsIntent()))
     }
 
     fun refreshCamerasManual() {

@@ -17,16 +17,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,14 +83,18 @@ fun SpotlightScreen(
     streamStates: Map<String, CameraStreamUiState>,
     isRefreshing: Boolean,
     loadError: String? = null,
+    accessibilityEnabled: Boolean = true,
+    onOpenAccessibilitySetup: () -> Unit = {},
     onSwapCameras: () -> Unit,
     onOpenFullscreen: (cameraId: String) -> Unit,
     onOpenUtilityMenu: () -> Unit,
     onSurfaceChanged: (cameraId: String, surface: Surface?) -> Unit,
 ) {
     val spotlightFocus = remember { FocusRequester() }
+    val reminderFocus = remember { FocusRequester() }
     val menuFocus = remember { FocusRequester() }
     var spotlightFocused by remember { mutableStateOf(true) }
+    var reminderFocused by remember { mutableStateOf(false) }
     var menuFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(cameras.size) {
@@ -104,6 +111,70 @@ fun SpotlightScreen(
             .background(OledCanvas)
             .padding(horizontal = 48.dp, vertical = 27.dp),
     ) {
+        if (!accessibilityEnabled) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .zIndex(10f)
+                    .widthIn(max = 680.dp)
+                    .minimumInteractiveComponentSize()
+                    .focusRequester(reminderFocus)
+                    .onFocusChanged { reminderFocused = it.isFocused }
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type == KeyEventType.KeyDown) {
+                            when (ev.key) {
+                                Key.DirectionRight -> {
+                                    runCatching { menuFocus.requestFocus() }
+                                    true
+                                }
+                                Key.DirectionDown -> {
+                                    if (cameras.isNotEmpty()) {
+                                        runCatching { spotlightFocus.requestFocus() }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+                                else -> false
+                            }
+                        } else if (ev.type == KeyEventType.KeyUp &&
+                            (ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter)
+                        ) {
+                            onOpenAccessibilitySetup()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    .clip(RoundedCornerShape(50))
+                    .background(if (reminderFocused) GoogleTvFocusBlue else OledPillDark)
+                    .border(
+                        width = 1.dp,
+                        color = if (reminderFocused) GoogleTvFocusBlue else ReconnectingAmber.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(50),
+                    )
+                    .focusable()
+                    .clickable(onClick = onOpenAccessibilitySetup)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .testTag("accessibility_reminder_pill"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SettingsRemote,
+                    contentDescription = null,
+                    tint = if (reminderFocused) Color.White else ReconnectingAmber,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.accessibility_reminder_pill),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                    color = if (reminderFocused) Color.White else CinemaTextPrimary.copy(alpha = 0.92f),
+                    maxLines = 1,
+                )
+            }
+        }
+
         // Subtle top-right escape hatch icon button (accessible via DPAD_UP)
         IconButton(
             onClick = onOpenUtilityMenu,
@@ -113,9 +184,26 @@ fun SpotlightScreen(
                 .focusRequester(menuFocus)
                 .onFocusChanged { menuFocused = it.isFocused }
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && cameras.isNotEmpty()) {
-                        runCatching { spotlightFocus.requestFocus() }
-                        true
+                    if (ev.type == KeyEventType.KeyDown) {
+                        when (ev.key) {
+                            Key.DirectionDown -> {
+                                if (cameras.isNotEmpty()) {
+                                    runCatching { spotlightFocus.requestFocus() }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            Key.DirectionLeft -> {
+                                if (!accessibilityEnabled) {
+                                    runCatching { reminderFocus.requestFocus() }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            else -> false
+                        }
                     } else {
                         false
                     }
@@ -166,7 +254,7 @@ fun SpotlightScreen(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 8.dp)
+                .padding(top = if (!accessibilityEnabled && cameras.size < 2) 52.dp else 8.dp)
                 .focusRequester(spotlightFocus)
                 .onFocusChanged { spotlightFocused = it.isFocused }
                 .onPreviewKeyEvent { ev ->
@@ -177,7 +265,9 @@ fun SpotlightScreen(
                                 true
                             }
                             Key.DirectionUp -> {
-                                runCatching { menuFocus.requestFocus() }
+                                runCatching {
+                                    if (!accessibilityEnabled) reminderFocus.requestFocus() else menuFocus.requestFocus()
+                                }
                                 true
                             }
                             else -> false

@@ -12,16 +12,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,9 +58,12 @@ import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.GoogleTvFocusBlue
 import com.example.ui.theme.OledSurfaceElevated
 import com.example.ui.theme.PureWhite
+import com.example.ui.theme.ReconnectingAmber
 
 @Composable
 fun UtilityMenuDialog(
+    showAccessibilitySetup: Boolean = false,
+    onOpenAccessibilitySetup: () -> Unit = {},
     onRefreshCameras: () -> Unit,
     onCheckUpdates: () -> Unit,
     onSignOut: () -> Unit,
@@ -81,12 +89,22 @@ fun UtilityMenuDialog(
                     color = CinemaTextPrimary,
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
+                if (showAccessibilitySetup) {
+                    TvMenuRow(
+                        icon = Icons.Rounded.SettingsRemote,
+                        label = stringResource(R.string.menu_enable_remote_buttons),
+                        onClick = onOpenAccessibilitySetup,
+                        testTag = "menu_enable_remote_buttons",
+                        accentColor = ReconnectingAmber,
+                        modifier = Modifier.focusRequester(firstFocus),
+                    )
+                }
                 TvMenuRow(
                     icon = Icons.Rounded.Refresh,
                     label = stringResource(R.string.menu_refresh_cameras),
                     onClick = onRefreshCameras,
                     testTag = "menu_refresh_cameras",
-                    modifier = Modifier.focusRequester(firstFocus),
+                    modifier = if (!showAccessibilitySetup) Modifier.focusRequester(firstFocus) else Modifier,
                 )
                 TvMenuRow(
                     icon = Icons.Rounded.SystemUpdate,
@@ -114,6 +132,7 @@ private fun TvMenuRow(
     testTag: String,
     modifier: Modifier = Modifier,
     isDestructive: Boolean = false,
+    accentColor: Color? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     val bg = when {
@@ -121,12 +140,19 @@ private fun TvMenuRow(
         focused -> GoogleTvFocusBlue
         else -> Color.White.copy(alpha = 0.06f)
     }
+    val tint = when {
+        focused -> PureWhite
+        isDestructive -> ErrorRed
+        accentColor != null -> accentColor
+        else -> PureWhite
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         modifier = modifier
             .fillMaxWidth()
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
             .onFocusChanged { focused = it.isFocused }
@@ -148,13 +174,13 @@ private fun TvMenuRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (isDestructive && !focused) ErrorRed else PureWhite,
+            tint = tint,
             modifier = Modifier.size(22.dp),
         )
         Text(
             text = label,
             style = MaterialTheme.typography.titleMedium,
-            color = if (isDestructive && !focused) ErrorRed else PureWhite,
+            color = if (focused) PureWhite else if (isDestructive) ErrorRed else PureWhite,
         )
     }
 }
@@ -231,6 +257,112 @@ fun UpdateAvailableDialog(
 }
 
 @Composable
+fun AccessibilitySetupDialog(
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val primaryFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { primaryFocus.requestFocus() } }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = OledSurfaceElevated,
+            modifier = Modifier.widthIn(min = 420.dp, max = 520.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SettingsRemote,
+                        contentDescription = null,
+                        tint = ReconnectingAmber,
+                        modifier = Modifier.size(26.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.accessibility_dialog_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = CinemaTextPrimary,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.accessibility_dialog_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CinemaTextMuted,
+                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .padding(16.dp),
+                ) {
+                    AccessibilityStepRow("1", stringResource(R.string.accessibility_step_1))
+                    AccessibilityStepRow("2", stringResource(R.string.accessibility_step_2))
+                    AccessibilityStepRow("3", stringResource(R.string.accessibility_step_3))
+                }
+                Text(
+                    text = stringResource(R.string.accessibility_legend),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CinemaTextMuted,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    DialogPillButton(
+                        text = stringResource(R.string.accessibility_open_settings),
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .focusRequester(primaryFocus)
+                            .testTag("accessibility_open_settings_button"),
+                    )
+                    DialogPillButton(
+                        text = stringResource(R.string.accessibility_later),
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("accessibility_later_button"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccessibilityStepRow(number: String, text: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(GoogleTvFocusBlue.copy(alpha = 0.25f)),
+        ) {
+            Text(
+                text = number,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = PureWhite,
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = CinemaTextPrimary,
+        )
+    }
+}
+
+@Composable
 private fun DialogPillButton(
     text: String,
     onClick: () -> Unit,
@@ -243,6 +375,7 @@ private fun DialogPillButton(
         style = MaterialTheme.typography.labelLarge,
         color = if (enabled) PureWhite else CinemaTextMuted,
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(50))
             .background(if (focused) GoogleTvFocusBlue else Color.White.copy(alpha = 0.1f))
             .onFocusChanged { focused = it.isFocused }
@@ -258,6 +391,6 @@ private fun DialogPillButton(
             }
             .focusable(enabled)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 18.dp, vertical = 12.dp),
     )
 }

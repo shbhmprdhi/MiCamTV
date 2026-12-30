@@ -38,4 +38,14 @@
     <string name="empty_cameras_title">No cameras found</string>
     <string name="empty_cameras_subtitle">Make sure your Xiaomi MJSXJ18CM camera is online on this Wi-Fi network.</string>
     <string name="hotkey_service_desc">Controls Mi Camera using the remote\'s Blue (Spotlight), Green (Ground Floor PiP), Yellow (Main Floor PiP), and Red (Stop &amp; Close) buttons without reading screen content.</string>
+    <string name="accessibility_reminder_pill">Remote buttons off • Settings → System → Accessibility → Mi Camera</string>
+    <string name="menu_enable_remote_buttons">Enable Remote Buttons</string>
+    <string name="accessibility_dialog_title">Enable Remote Color Buttons</string>
+    <string name="accessibility_dialog_subtitle">Turn on Mi Camera once to use global color buttons from anywhere on TV. No screen reading, zero extra battery use.</string>
+    <string name="accessibility_step_1">Open TV Settings → System → Accessibility</string>
+    <string name="accessibility_step_2">Select Mi Camera</string>
+    <string name="accessibility_step_3">Switch it On to activate the 4 remote buttons</string>
+    <string name="accessibility_legend">Blue: Spotlight  •  Green: Ground PiP  •  Yellow: Main PiP  •  Red: Stop &amp; Close</string>
+    <string name="accessibility_open_settings">Open Settings</string>
+    <string name="accessibility_later">Later</string>
 </resources>

@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
             visibleOrPip = true,
             inPip = isInPictureInPictureMode,
         )
+        viewModel.updateAccessibilityEnabled(HotkeyController.isAccessibilityServiceEnabled(this))
         if (!isInPictureInPictureMode && viewModel.consumePendingEnterPipOnResume()) {
             // Enter native API 34 PiP cleanly once the activity is resumed.
             enterTvPip()

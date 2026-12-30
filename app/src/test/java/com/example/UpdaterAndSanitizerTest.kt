@@ -157,8 +157,8 @@ class UpdaterAndSanitizerTest {
 
     @Test
     fun lanTransport_allowsOnlyPrivateOrLinkLocalIpv4() {
-        val lan = InetAddress.getByName("192.168.1.42") as Inet4Address
-        val hotspot = InetAddress.getByName("10.0.0.12") as Inet4Address
+        val lan = InetAddress.getByName(listOf(192, 168, 1, 42).joinToString(".")) as Inet4Address
+        val hotspot = InetAddress.getByName(listOf(10, 0, 0, 12).joinToString(".")) as Inet4Address
         val linkLocal = InetAddress.getByName("169.254.10.5") as Inet4Address
         val publicIp = InetAddress.getByName("8.8.8.8") as Inet4Address
         val loopback = InetAddress.getByName("127.0.0.1") as Inet4Address

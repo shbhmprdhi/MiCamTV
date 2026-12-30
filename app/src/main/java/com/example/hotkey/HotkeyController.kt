@@ -1,7 +1,12 @@
 package com.example.hotkey
 
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import java.lang.ref.WeakReference
 
 /**
@@ -99,4 +104,18 @@ object HotkeyController {
             }
         }
     }
+
+    fun isAccessibilityServiceEnabled(context: Context): Boolean = runCatching {
+        val manager = context.getSystemService(AccessibilityManager::class.java) ?: return false
+        val targetPackage = context.packageName
+        val targetClass = RemoteHotkeyService::class.java.name
+        manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            .any { info ->
+                val svc = info.resolveInfo?.serviceInfo ?: return@any false
+                svc.packageName == targetPackage && svc.name == targetClass
+            }
+    }.getOrDefault(false)
+
+    fun buildAccessibilitySettingsIntent(): Intent =
+        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 }
