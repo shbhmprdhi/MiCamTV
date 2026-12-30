@@ -1,0 +1,6 @@
+{
+  "name": "Mi Camera",
+  "description": "Ultra-lightweight Android TV / Google TV live viewer and PTZ controller for local-LAN Xiaomi MJSXJ18CM security cameras.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,592 @@
+package com.example.ui
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.view.Surface
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.data.cloud.CloudAuthExpiredException
+import com.example.data.cloud.QrPollResult
+import com.example.data.cloud.XiaomiCloudApi
+import com.example.data.cloud.XiaomiQrAuthClient
+import com.example.data.vault.CameraRecord
+import com.example.data.vault.TinkVaultStore
+import com.example.data.vault.VaultState
+import com.example.data.vault.XiaomiSession
+import com.example.media.CameraStreamSession
+import com.example.media.CameraStreamUiState
+import com.example.protocol.miss.PtzDirection
+import com.example.protocol.miss.VideoQuality
+import com.example.updater.AppUpdater
+import com.example.updater.UpdateCheckResult
+import com.example.updater.UpdateDownloadResult
+import com.example.updater.UpdateManifest
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+
+sealed interface TvScreen {
+    data object Welcome : TvScreen
+    data object QrLogin : TvScreen
+    data object Spotlight : TvScreen
+    data class Fullscreen(val cameraId: String) : TvScreen
+    data class Ptz(val cameraId: String) : TvScreen
+}
+
+data class QrUiState(
+    val loading: Boolean = false,
+    val qrBitmap: Bitmap? = null,
+    val remainingSec: Int = 0,
+    val expired: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+data class UpdateDialogState(
+    val manifest: UpdateManifest,
+    val downloading: Boolean = false,
+    val progress: Float = 0f,
+    val errorMessage: String? = null,
+)
+
+data class MainUiState(
+    val screen: TvScreen = TvScreen.Welcome,
+    val cameras: List<CameraRecord> = emptyList(),
+    val primaryCameraIndex: Int = 0,
+    val streamStates: Map<String, CameraStreamUiState> = emptyMap(),
+    val qrState: QrUiState = QrUiState(),
+    val isRefreshingCameras: Boolean = false,
+    val utilityMenuOpen: Boolean = false,
+    val updateDialog: UpdateDialogState? = null,
+    val toastMessage: String? = null,
+    val isInPipMode: Boolean = false,
+) {
+    val primaryCamera: CameraRecord?
+        get() = cameras.getOrNull(primaryCameraIndex.coerceIn(0, (cameras.size - 1).coerceAtLeast(0)))
+
+    val secondaryCamera: CameraRecord?
+        get() = if (cameras.size >= 2) cameras[(primaryCameraIndex + 1) % cameras.size] else null
+}
+
+sealed interface MainEffect {
+    data object EnterPictureInPicture : MainEffect
+    data class LaunchIntent(val intent: Intent) : MainEffect
+}
+
+class MiCameraViewModel(
+    private val vaultStore: TinkVaultStore,
+    private val qrAuthClient: XiaomiQrAuthClient,
+    private val cloudApi: XiaomiCloudApi,
+    private val appUpdater: AppUpdater,
+) : ViewModel() {
+
+    private var vaultState: VaultState = vaultStore.load()
+
+    private val _uiState = MutableStateFlow(
+        MainUiState(
+            screen = if (vaultState.session != null) TvScreen.Spotlight else TvScreen.Welcome,
+            cameras = vaultState.cameras,
+        ),
+    )
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    private val _effects = MutableSharedFlow<MainEffect>(extraBufferCapacity = 4)
+    val effects: SharedFlow<MainEffect> = _effects.asSharedFlow()
+
+    private val sessions = ConcurrentHashMap<String, CameraStreamSession>()
+    private val stateCollectorJobs = ConcurrentHashMap<String, Job>()
+    private val attachedSurfaces = ConcurrentHashMap<String, Surface>()
+
+    private var qrFlowJob: Job? = null
+    private var qrCountdownJob: Job? = null
+    private var autoUpdateCheckedThisSession = false
+    private var pendingPipCameraId: String? = null
+
+    init {
+        if (vaultState.session != null) {
+            ensureSessionsCreated(vaultState.cameras)
+        }
+    }
+
+    fun onAppStarted(returningFromPip: Boolean) {
+        val session = vaultState.session ?: return
+        if (returningFromPip) {
+            val activeId = pendingPipCameraId
+                ?: (_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId
+                ?: (_uiState.value.screen as? TvScreen.Ptz)?.cameraId
+            _uiState.update { it.copy(isInPipMode = false) }
+            if (activeId != null) {
+                sessions[activeId]?.exitPipTo2K()
+            }
+            return
+        }
+
+        // Reconnect using cached Tink tickets (zero cloud calls unless 0x101 rejects auth).
+        ensureSessionsCreated(vaultState.cameras)
+        when (val screen = _uiState.value.screen) {
+            TvScreen.Spotlight -> startSpotlightStreams()
+            is TvScreen.Fullscreen -> sessions[screen.cameraId]?.start(VideoQuality.Q_2K)
+            is TvScreen.Ptz -> sessions[screen.cameraId]?.start(VideoQuality.Q_2K)
+            else -> Unit
+        }
+
+        if (vaultState.cameras.isEmpty()) {
+            refreshCameras(session)
+        }
+        maybeScheduleSilentUpdateCheck()
+    }
+
+    fun onAppStopped(isInPip: Boolean, isChangingConfigurations: Boolean) {
+        if (isInPip || isChangingConfigurations) return
+        // Aggressive anti-heat & zero background session cleanup
+        stopAllStreams(sendStopCommand = true)
+    }
+
+    fun onPictureInPictureChanged(inPip: Boolean) {
+        _uiState.update { it.copy(isInPipMode = inPip) }
+        if (!inPip) {
+            val activeId = pendingPipCameraId ?: _uiState.value.primaryCamera?.did
+            if (activeId != null && _uiState.value.screen is TvScreen.Fullscreen) {
+                sessions[activeId]?.exitPipTo2K()
+            }
+            pendingPipCameraId = null
+        }
+    }
+
+    fun onLoginClicked() {
+        _uiState.update { it.copy(screen = TvScreen.QrLogin) }
+        startQrLoginFlow()
+    }
+
+    fun onRefreshQrClicked() {
+        startQrLoginFlow()
+    }
+
+    fun onBackFromQrLogin() {
+        cancelQrFlow()
+        _uiState.update { it.copy(screen = TvScreen.Welcome, qrState = QrUiState()) }
+    }
+
+    fun attachCameraSurface(cameraId: String, surface: Surface?) {
+        if (surface != null) {
+            attachedSurfaces[cameraId] = surface
+        } else {
+            attachedSurfaces.remove(cameraId)
+        }
+        sessions[cameraId]?.attachSurface(surface)
+    }
+
+    fun swapSpotlightCameras() {
+        val count = _uiState.value.cameras.size
+        if (count < 2) return
+        _uiState.update { it.copy(primaryCameraIndex = (it.primaryCameraIndex + 1) % count) }
+    }
+
+    fun openFullscreen(cameraId: String) {
+        _uiState.update { it.copy(screen = TvScreen.Fullscreen(cameraId), utilityMenuOpen = false) }
+        // Immediately stop secondary hidden camera to prevent camera heating & save bandwidth.
+        sessions.forEach { (id, session) ->
+            if (id != cameraId) {
+                session.stopStreaming(sendStopCommand = true)
+            } else {
+                session.start(VideoQuality.Q_2K)
+            }
+        }
+    }
+
+    fun returnToSpotlight() {
+        val currentCamId = (_uiState.value.screen as? TvScreen.Fullscreen)?.cameraId
+            ?: (_uiState.value.screen as? TvScreen.Ptz)?.cameraId
+        currentCamId?.let { sessions[it]?.setMuted(true) }
+        _uiState.update { it.copy(screen = TvScreen.Spotlight) }
+        startSpotlightStreams()
+    }
+
+    fun enterPtzMode(cameraId: String) {
+        sessions[cameraId]?.setMuted(true)
+        _uiState.update { it.copy(screen = TvScreen.Ptz(cameraId)) }
+    }
+
+    fun exitPtzMode(cameraId: String) {
+        _uiState.update { it.copy(screen = TvScreen.Fullscreen(cameraId)) }
+    }
+
+    fun toggleAudio(cameraId: String) {
+        val session = sessions[cameraId] ?: return
+        session.setMuted(!session.state.value.isMuted)
+    }
+
+    fun sendPtz(cameraId: String, direction: PtzDirection) {
+        sessions[cameraId]?.sendPtz(direction)
+    }
+
+    fun requestEnterPip(cameraId: String) {
+        pendingPipCameraId = cameraId
+        // Stop secondary cameras immediately, mute audio, force active camera to lightweight 360p.
+        sessions.forEach { (id, session) ->
+            if (id != cameraId) {
+                session.stopStreaming(sendStopCommand = true)
+            } else {
+                session.forcePip360p()
+            }
+        }
+        _effects.tryEmit(MainEffect.EnterPictureInPicture)
+    }
+
+    fun openUtilityMenu() {
+        _uiState.update { it.copy(utilityMenuOpen = true) }
+    }
+
+    fun closeUtilityMenu() {
+        _uiState.update { it.copy(utilityMenuOpen = false) }
+    }
+
+    fun refreshCamerasManual() {
+        _uiState.update { it.copy(utilityMenuOpen = false) }
+        val session = vaultState.session ?: return
+        refreshCameras(session)
+    }
+
+    fun checkUpdatesManual() {
+        _uiState.update { it.copy(utilityMenuOpen = false, toastMessage = "Checking for updates…") }
+        viewModelScope.launch {
+            runUpdateCheck(manual = true)
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update { it.copy(updateDialog = null) }
+    }
+
+    fun skipUpdate(manifest: UpdateManifest) {
+        vaultState = vaultState.copy(
+            updaterPrefs = vaultState.updaterPrefs.copy(skippedVersionCode = manifest.versionCode),
+        )
+        vaultStore.save(vaultState)
+        _uiState.update { it.copy(updateDialog = null) }
+    }
+
+    fun downloadAndInstallUpdate(manifest: UpdateManifest) {
+        _uiState.update {
+            it.copy(updateDialog = UpdateDialogState(manifest, downloading = true, progress = 0f))
+        }
+        viewModelScope.launch {
+            when (
+                val result = appUpdater.downloadAndVerify(manifest) { progress ->
+                    _uiState.update { state ->
+                        val dlg = state.updateDialog ?: return@update state
+                        state.copy(updateDialog = dlg.copy(progress = progress))
+                    }
+                }
+            ) {
+                is UpdateDownloadResult.ReadyToInstall -> {
+                    _uiState.update { it.copy(updateDialog = null) }
+                    _effects.tryEmit(MainEffect.LaunchIntent(appUpdater.buildInstallIntent(result.apkFile)))
+                }
+                is UpdateDownloadResult.NeedsInstallPermission -> {
+                    _uiState.update {
+                        it.copy(
+                            updateDialog = UpdateDialogState(
+                                manifest = manifest,
+                                errorMessage = "Allow Mi Camera to install updates in TV Settings, then retry.",
+                            ),
+                        )
+                    }
+                    _effects.tryEmit(MainEffect.LaunchIntent(result.settingsIntent))
+                }
+                is UpdateDownloadResult.Failed -> {
+                    _uiState.update {
+                        it.copy(updateDialog = UpdateDialogState(manifest, errorMessage = result.message))
+                    }
+                }
+            }
+        }
+    }
+
+    fun clearToast() {
+        _uiState.update { it.copy(toastMessage = null) }
+    }
+
+    fun signOut() {
+        cancelQrFlow()
+        stopAllStreams(sendStopCommand = true)
+        sessions.values.forEach { it.release() }
+        sessions.clear()
+        stateCollectorJobs.values.forEach { it.cancel() }
+        stateCollectorJobs.clear()
+        vaultStore.clear()
+        vaultState = VaultState()
+        _uiState.value = MainUiState(screen = TvScreen.Welcome)
+    }
+
+    private fun startQrLoginFlow() {
+        cancelQrFlow()
+        _uiState.update { it.copy(qrState = QrUiState(loading = true)) }
+        qrFlowJob = viewModelScope.launch {
+            val initResult = qrAuthClient.requestQrLogin()
+            val ticket = initResult.getOrElse { err ->
+                _uiState.update {
+                    it.copy(
+                        qrState = QrUiState(
+                            loading = false,
+                            errorMessage = err.message ?: "Unable to fetch QR code",
+                        ),
+                    )
+                }
+                return@launch
+            }
+            val bitmap = BitmapFactory.decodeByteArray(ticket.qrPngBytes, 0, ticket.qrPngBytes.size)
+            _uiState.update {
+                it.copy(
+                    qrState = QrUiState(
+                        loading = false,
+                        qrBitmap = bitmap,
+                        remainingSec = ticket.timeoutSec,
+                    ),
+                )
+            }
+            startQrCountdown(ticket.timeoutSec)
+
+            when (val poll = qrAuthClient.awaitQrConfirmation(ticket.longPollUrl)) {
+                is QrPollResult.Authenticated -> {
+                    qrCountdownJob?.cancel()
+                    vaultState = vaultState.copy(session = poll.session)
+                    vaultStore.save(vaultState)
+                    _uiState.update { it.copy(screen = TvScreen.Spotlight, qrState = QrUiState()) }
+                    refreshCameras(poll.session)
+                    maybeScheduleSilentUpdateCheck()
+                }
+                QrPollResult.Expired -> {
+                    qrCountdownJob?.cancel()
+                    _uiState.update {
+                        it.copy(
+                            qrState = it.qrState.copy(expired = true, remainingSec = 0),
+                        )
+                    }
+                }
+                is QrPollResult.Failed -> {
+                    qrCountdownJob?.cancel()
+                    if (poll.message != "Cancelled") {
+                        _uiState.update {
+                            it.copy(
+                                qrState = it.qrState.copy(
+                                    errorMessage = poll.message,
+                                    expired = true,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startQrCountdown(initialSec: Int) {
+        qrCountdownJob?.cancel()
+        qrCountdownJob = viewModelScope.launch {
+            var remaining = initialSec
+            while (remaining > 0) {
+                delay(1_000L)
+                remaining--
+                _uiState.update { it.copy(qrState = it.qrState.copy(remainingSec = remaining)) }
+            }
+            _uiState.update { it.copy(qrState = it.qrState.copy(expired = true)) }
+        }
+    }
+
+    private fun cancelQrFlow() {
+        qrAuthClient.cancelActivePoll()
+        qrFlowJob?.cancel()
+        qrCountdownJob?.cancel()
+        qrFlowJob = null
+        qrCountdownJob = null
+    }
+
+    private fun refreshCameras(session: XiaomiSession, forceTicketRefreshForDid: String? = null) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshingCameras = true) }
+            var activeSession = session
+            var camResult = cloudApi.fetchCameras(activeSession)
+            if (camResult.exceptionOrNull() is CloudAuthExpiredException) {
+                val refreshed = qrAuthClient.refreshServiceToken(activeSession)
+                if (refreshed != null) {
+                    activeSession = refreshed
+                    vaultState = vaultState.copy(session = refreshed)
+                    vaultStore.save(vaultState)
+                    camResult = cloudApi.fetchCameras(activeSession)
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isRefreshingCameras = false,
+                            toastMessage = "Xiaomi session expired. Please sign in again.",
+                        )
+                    }
+                    return@launch
+                }
+            }
+
+            val fetched = camResult.getOrNull() ?: emptyList()
+            val existingByDid = vaultState.cameras.associateBy { it.did }
+            val merged = fetched.map { cam ->
+                val prevTicket = existingByDid[cam.did]?.ticket
+                val needsTicket = prevTicket == null ||
+                    prevTicket.needsRefresh() ||
+                    cam.did == forceTicketRefreshForDid
+                val ticket = if (needsTicket) {
+                    cloudApi.fetchMissTicket(activeSession, cam.did).getOrNull() ?: prevTicket
+                } else {
+                    prevTicket
+                }
+                cam.copy(ticket = ticket)
+            }
+
+            vaultState = vaultState.copy(cameras = merged)
+            vaultStore.save(vaultState)
+            rebuildSessions(merged)
+            _uiState.update {
+                it.copy(
+                    cameras = merged,
+                    primaryCameraIndex = 0,
+                    isRefreshingCameras = false,
+                )
+            }
+            if (_uiState.value.screen == TvScreen.Spotlight) {
+                startSpotlightStreams()
+            }
+        }
+    }
+
+    private fun ensureSessionsCreated(cameras: List<CameraRecord>) {
+        cameras.forEach { cam ->
+            if (!sessions.containsKey(cam.did)) {
+                createSessionForCamera(cam)
+            }
+        }
+    }
+
+    private fun rebuildSessions(cameras: List<CameraRecord>) {
+        val validDids = cameras.map { it.did }.toSet()
+        sessions.keys.toList().filter { it !in validDids }.forEach { oldId ->
+            stateCollectorJobs.remove(oldId)?.cancel()
+            sessions.remove(oldId)?.release()
+        }
+        cameras.forEach { cam ->
+            stateCollectorJobs.remove(cam.did)?.cancel()
+            sessions.remove(cam.did)?.release()
+            createSessionForCamera(cam)
+        }
+    }
+
+    private fun createSessionForCamera(cam: CameraRecord) {
+        val session = CameraStreamSession(
+            camera = cam,
+            onAuthRejected = { did ->
+                val s = vaultState.session ?: return@CameraStreamSession
+                refreshCameras(s, forceTicketRefreshForDid = did)
+            },
+        )
+        sessions[cam.did] = session
+        attachedSurfaces[cam.did]?.let { session.attachSurface(it) }
+        stateCollectorJobs[cam.did] = viewModelScope.launch {
+            session.state.collect { streamState ->
+                _uiState.update { ui ->
+                    ui.copy(streamStates = ui.streamStates + (cam.did to streamState))
+                }
+            }
+        }
+    }
+
+    private fun startSpotlightStreams() {
+        val cams = _uiState.value.cameras
+        // Both visible cameras start 2K-first per policy.
+        cams.take(2).forEach { cam ->
+            sessions[cam.did]?.start(VideoQuality.Q_2K)
+        }
+    }
+
+    private fun stopAllStreams(sendStopCommand: Boolean) {
+        sessions.values.forEach { it.stopStreaming(sendStopCommand) }
+    }
+
+    private fun maybeScheduleSilentUpdateCheck() {
+        if (autoUpdateCheckedThisSession) return
+        autoUpdateCheckedThisSession = true
+        viewModelScope.launch {
+            delay(6_000L) // Wait until after streams connect
+            runUpdateCheck(manual = false)
+        }
+    }
+
+    private suspend fun runUpdateCheck(manual: Boolean) {
+        val prefs = vaultState.updaterPrefs
+        when (
+            val result = appUpdater.checkForUpdates(
+                lastCheckedAtMs = prefs.lastCheckedAtEpochMs,
+                cachedEtag = prefs.cachedEtag,
+                skippedVersionCode = prefs.skippedVersionCode,
+                manual = manual,
+            )
+        ) {
+            is UpdateCheckResult.Available -> {
+                vaultState = vaultState.copy(
+                    updaterPrefs = prefs.copy(
+                        lastCheckedAtEpochMs = System.currentTimeMillis(),
+                        cachedEtag = result.etag,
+                    ),
+                )
+                vaultStore.save(vaultState)
+                _uiState.update {
+                    it.copy(
+                        updateDialog = UpdateDialogState(result.manifest),
+                        toastMessage = null,
+                    )
+                }
+            }
+            is UpdateCheckResult.UpToDate -> {
+                vaultState = vaultState.copy(
+                    updaterPrefs = prefs.copy(
+                        lastCheckedAtEpochMs = System.currentTimeMillis(),
+                        cachedEtag = result.etag,
+                    ),
+                )
+                vaultStore.save(vaultState)
+                if (manual) {
+                    _uiState.update { it.copy(toastMessage = "You are on the latest version") }
+                }
+            }
+            UpdateCheckResult.Throttled -> Unit
+            is UpdateCheckResult.Error -> {
+                if (manual) {
+                    _uiState.update { it.copy(toastMessage = result.message) }
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        cancelQrFlow()
+        stopAllStreams(sendStopCommand = true)
+        sessions.values.forEach { it.release() }
+        sessions.clear()
+        super.onCleared()
+    }
+
+    class Factory(private val app: com.example.MiCameraApp) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = MiCameraViewModel(
+            vaultStore = app.vaultStore,
+            qrAuthClient = app.qrAuthClient,
+            cloudApi = app.cloudApi,
+            appUpdater = app.appUpdater,
+        ) as T
+    }
+}
