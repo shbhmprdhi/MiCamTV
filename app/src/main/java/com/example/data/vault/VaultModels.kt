@@ -10,6 +10,7 @@ data class XiaomiSession(
     val ssecurityBase64: String,
     val passToken: String,
     val updatedAtEpochMs: Long,
+    val passportDeviceId: String = "",
 )
 
 @Serializable

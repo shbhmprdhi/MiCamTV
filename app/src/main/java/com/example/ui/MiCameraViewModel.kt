@@ -613,7 +613,8 @@ class MiCameraViewModel(
             _uiState.update { it.copy(isRefreshingCameras = true) }
             var activeSession = session
             var camResult = cloudApi.fetchCameras(activeSession)
-            if (camResult.exceptionOrNull() is CloudAuthExpiredException) {
+            val authErr = camResult.exceptionOrNull()
+            if (authErr is CloudAuthExpiredException) {
                 val refreshed = qrAuthClient.refreshServiceToken(activeSession)
                 if (refreshed != null) {
                     activeSession = refreshed
@@ -621,11 +622,15 @@ class MiCameraViewModel(
                     vaultStore.save(vaultState)
                     camResult = cloudApi.fetchCameras(activeSession)
                 } else {
+                    val msg = authErr.message?.takeIf { it.isNotBlank() }
+                        ?: "Re-login required. Sign out and sign in again."
+                    vaultState = vaultState.copy(session = null)
+                    vaultStore.save(vaultState)
                     _uiState.update {
                         it.copy(
                             isRefreshingCameras = false,
-                            cameraLoadError = "Xiaomi session expired. Sign out from the menu and sign in again.",
-                            toastMessage = "Xiaomi session expired. Please sign in again.",
+                            cameraLoadError = msg,
+                            toastMessage = msg,
                         )
                     }
                     return@launch

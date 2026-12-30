@@ -146,8 +146,24 @@ class CryptoAndProtocolTest {
         assertEquals(expectedMinute, encodedMinute)
 
         val ssecurity = ByteArray(16) { (it + 11).toByte() }
-        val dataJson = """{"limit":200}"""
+        val dataJson = """{"getVirtualModel":false,"getHuamiDevices":0}"""
         val path = "/app/v2/home/device_list_page"
+        val strippedPath = "/v2/home/device_list_page"
+        assertEquals(
+            strippedPath,
+            com.example.data.cloud.XiaomiCloudApi.normalizeSignaturePath(path),
+        )
+        assertEquals(
+            "/v2/device/miss_get_vendor",
+            com.example.data.cloud.XiaomiCloudApi.normalizeSignaturePath(
+                "https://i2.api.io.mi.com/app/v2/device/miss_get_vendor",
+            ),
+        )
+        assertEquals(
+            "/home/device_list",
+            com.example.data.cloud.XiaomiCloudApi.normalizeSignaturePath("/home/device_list"),
+        )
+
         val signed = com.example.data.cloud.XiaomiCloudApi.buildSignedFormFields(
             method = "POST",
             path = path,
@@ -158,7 +174,20 @@ class CryptoAndProtocolTest {
 
         val b64d = java.util.Base64.getDecoder()
         val b64e = java.util.Base64.getEncoder()
-        val signedNonceB64 = b64e.encodeToString(signed.signedNonce)
+
+        // Verify signedNonce = SHA-256(ssecurity || nonce12)
+        val expectedSignedNonce = java.security.MessageDigest.getInstance("SHA-256").run {
+            update(ssecurity)
+            update(nonce)
+            digest()
+        }
+        assertArrayEquals(expectedSignedNonce, signed.signedNonce)
+        val signedNonceB64 = b64e.encodeToString(expectedSignedNonce)
+
+        // Ensure Base64 outputs contain NO line breaks (NO_WRAP)
+        for (field in listOf(signed.nonceB64, signed.encDataB64, signed.encRc4HashB64, signed.signatureB64)) {
+            assertTrue("Unexpected newline in Base64 field", !field.contains('\n') && !field.contains('\r'))
+        }
 
         // Verify decrypted data matches original plaintext JSON
         val decData = String(
@@ -167,21 +196,87 @@ class CryptoAndProtocolTest {
         )
         assertEquals(dataJson, decData)
 
-        // Verify decrypted rc4_hash__ matches SHA-1 over plaintext params
+        // Verify decrypted rc4_hash__ matches SHA-1 over plaintext params WITH /app/ stripped
         val decRc4Hash = String(
             com.example.crypto.Rc4.cryptDrop1024(signed.signedNonce, b64d.decode(signed.encRc4HashB64)),
             Charsets.UTF_8,
         )
-        val expectedRc4Hash = com.example.data.cloud.XiaomiCloudApi.computeSha1Signature(
-            "POST", path, mapOf("data" to dataJson), signedNonceB64,
+        val expectedRc4HashInput = "POST&$strippedPath&data=$dataJson&$signedNonceB64"
+        val expectedRc4Hash = b64e.encodeToString(
+            java.security.MessageDigest.getInstance("SHA-1").digest(expectedRc4HashInput.toByteArray(Charsets.UTF_8)),
         )
         assertEquals(expectedRc4Hash, decRc4Hash)
 
-        // Verify signature covers ENCRYPTED params (and is distinct from encRc4HashB64)
-        val expectedSig = com.example.data.cloud.XiaomiCloudApi.computeSha1Signature(
-            "POST", path, mapOf("data" to signed.encDataB64, "rc4_hash__" to signed.encRc4HashB64), signedNonceB64,
+        // Verify signature covers ENCRYPTED params in order (data before rc4_hash__) WITH /app/ stripped
+        val expectedSigInput = "POST&$strippedPath&data=${signed.encDataB64}&rc4_hash__=${signed.encRc4HashB64}&$signedNonceB64"
+        val expectedSig = b64e.encodeToString(
+            java.security.MessageDigest.getInstance("SHA-1").digest(expectedSigInput.toByteArray(Charsets.UTF_8)),
         )
         assertEquals(expectedSig, signed.signatureB64)
         assertTrue(signed.signatureB64 != signed.encRc4HashB64)
+
+        // Confirm calling computeSha1Signature with full URL matches stripped path identically
+        val viaFullUrl = com.example.data.cloud.XiaomiCloudApi.computeSha1Signature(
+            "POST",
+            "https://i2.api.io.mi.com/app/v2/home/device_list_page",
+            linkedMapOf("data" to signed.encDataB64, "rc4_hash__" to signed.encRc4HashB64),
+            signedNonceB64,
+        )
+        assertEquals(expectedSig, viaFullUrl)
+
+        // Confirm FormBody.Builder URL-encodes +, /, and = safely
+        val formBody = okhttp3.FormBody.Builder()
+            .add("data", "a+b/c=")
+            .add("signature", "x+y/z==")
+            .build()
+        val buf = okio.Buffer()
+        formBody.writeTo(buf)
+        assertEquals("data=a%2Bb%2Fc%3D&signature=x%2By%2Fz%3D%3D", buf.readUtf8())
+    }
+
+    @Test
+    fun xiaomiCloud_deterministicSignatureVectorAndSanitizedHttp400Parser() {
+        val ssecurity = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+        val nonce = byteArrayOf(0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x7F, 0x01, 0x02, 0x03, 0x04)
+        val fields = com.example.data.cloud.XiaomiCloudApi.buildSignedFormFields(
+            method = "POST",
+            path = "/app/v2/device/miss_get_vendor",
+            dataJson = """{"did":"123"}""",
+            ssecurity = ssecurity,
+            nonce12 = nonce,
+        )
+        val signedNonceB64 = java.util.Base64.getEncoder().encodeToString(fields.signedNonce)
+        // Verify deterministic SHA-1 digest over insertion-ordered params (data before rc4_hash__)
+        val rawSha1 = java.security.MessageDigest.getInstance("SHA-1").digest(
+            "POST&/v2/device/miss_get_vendor&data=${fields.encDataB64}&rc4_hash__=${fields.encRc4HashB64}&$signedNonceB64"
+                .toByteArray(Charsets.UTF_8),
+        )
+        assertEquals(java.util.Base64.getEncoder().encodeToString(rawSha1), fields.signatureB64)
+
+        // Ensure HTTP 400 error parser extracts only code/message, scrubs secrets, and caps length <= 80
+        val synToken = List(28) { ('a' + (it % 26)) }.joinToString("")
+        val errJson = """{"code":40001,"message":"invalid signature serviceToken=$synToken extra padding for length check"}"""
+        val parsed = com.example.data.cloud.XiaomiCloudApi.parseSanitizedCloudError(400, errJson)
+        assertTrue(parsed.startsWith("Cloud HTTP 400 (code=40001 invalid signature"))
+        assertTrue("Secret token leaked in error", !parsed.contains(synToken))
+        assertTrue("Error exceeded 80 chars: ${parsed.length}", parsed.length <= 80)
+
+        // Encrypted error body should decrypt cleanly and extract code/message
+        val encErr = java.util.Base64.getEncoder().encodeToString(
+            com.example.crypto.Rc4.cryptDrop1024(
+                fields.signedNonce,
+                """{"code":70016,"message":"auth expired"}""".toByteArray(Charsets.UTF_8),
+            ),
+        )
+        assertEquals(
+            "Cloud HTTP 400 (code=70016 auth expired)",
+            com.example.data.cloud.XiaomiCloudApi.parseSanitizedCloudError(400, encErr, fields.signedNonce),
+        )
+
+        // Non-JSON raw response body must never leak
+        assertEquals(
+            "Cloud HTTP 400",
+            com.example.data.cloud.XiaomiCloudApi.parseSanitizedCloudError(400, "rawHtmlOrToken=$synToken"),
+        )
     }
 }

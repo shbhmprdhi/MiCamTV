@@ -5,6 +5,7 @@ import com.example.security.LogSanitizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -63,9 +64,9 @@ class XiaomiQrAuthClient(
             if (code != 0) {
                 return@withContext Result.failure(IOException("Xiaomi QR service error ($code)"))
             }
-            val loginUrl = obj["loginUrl"]?.jsonPrimitive?.content.orEmpty()
-            val lpUrl = obj["lp"]?.jsonPrimitive?.content.orEmpty()
-            val qrUrl = obj["qr"]?.jsonPrimitive?.content.orEmpty()
+            val loginUrl = obj["loginUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val lpUrl = obj["lp"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val qrUrl = obj["qr"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val timeoutSec = obj["timeout"]?.jsonPrimitive?.intOrNull ?: 120
             if (lpUrl.isBlank() || qrUrl.isBlank()) {
                 return@withContext Result.failure(IOException("Incomplete QR response from Xiaomi"))
@@ -147,13 +148,13 @@ class XiaomiQrAuthClient(
                 return@withContext QrPollResult.Failed("Sign-in declined or timed out ($code)")
             }
 
-            val userId = obj["userId"]?.jsonPrimitive?.content.orEmpty()
-            val cUserId = obj["cUserId"]?.jsonPrimitive?.content.orEmpty()
-            val ssecurity = obj["ssecurity"]?.jsonPrimitive?.content.orEmpty()
-            val passToken = obj["passToken"]?.jsonPrimitive?.content.orEmpty()
-            val location = obj["location"]?.jsonPrimitive?.content.orEmpty()
+            val userId = obj["userId"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+            val cUserId = obj["cUserId"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+            val ssecurity = obj["ssecurity"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+            val passToken = obj["passToken"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+            val location = obj["location"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
 
-            if (location.isBlank() || ssecurity.isBlank()) {
+            if (location.isBlank() || ssecurity.isBlank() || userId.isBlank()) {
                 return@withContext QrPollResult.Failed("Missing session confirmation data")
             }
 
@@ -168,6 +169,7 @@ class XiaomiQrAuthClient(
                     ssecurityBase64 = ssecurity,
                     passToken = passToken,
                     updatedAtEpochMs = System.currentTimeMillis(),
+                    passportDeviceId = XiaomiCloudApi.generatePassportDeviceId(),
                 ),
             )
         } catch (e: IOException) {
@@ -202,15 +204,19 @@ class XiaomiQrAuthClient(
             val obj = json.parseToJsonElement(stripXiaomiPrefix(bodyStr)).jsonObject
             val code = obj["code"]?.jsonPrimitive?.intOrNull ?: -1
             if (code != 0) return@withContext null
-            val location = obj["location"]?.jsonPrimitive?.content.orEmpty()
-            val ssecurity = obj["ssecurity"]?.jsonPrimitive?.content ?: existing.ssecurityBase64
-            val passToken = obj["passToken"]?.jsonPrimitive?.content ?: existing.passToken
+            val location = obj["location"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+            val ssecurity = obj["ssecurity"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+            val passToken = obj["passToken"]?.jsonPrimitive?.contentOrNull?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: existing.passToken
+            // Never pair a stale ssecurity with a freshly exchanged serviceToken.
+            if (location.isBlank() || ssecurity.isBlank()) return@withContext null
             val serviceToken = exchangeLocationForServiceToken(location) ?: return@withContext null
             existing.copy(
                 serviceToken = serviceToken,
                 ssecurityBase64 = ssecurity,
                 passToken = passToken,
                 updatedAtEpochMs = System.currentTimeMillis(),
+                passportDeviceId = existing.passportDeviceId.ifBlank { XiaomiCloudApi.generatePassportDeviceId() },
             )
         } catch (_: Exception) {
             null
@@ -223,6 +229,7 @@ class XiaomiQrAuthClient(
             .followRedirects(false)
             .followSslRedirects(false)
             .build()
+        var capturedToken: String? = null
         repeat(4) {
             val req = Request.Builder()
                 .url(currentUrl)
@@ -233,21 +240,24 @@ class XiaomiQrAuthClient(
                 val cookies = resp.headers("Set-Cookie")
                 for (cookie in cookies) {
                     val match = SERVICE_TOKEN_REGEX.find(cookie)
-                    val value = match?.groupValues?.getOrNull(1).orEmpty()
-                    if (value.isNotBlank() && !value.equals("deleted", ignoreCase = true)) {
-                        return value
+                    val value = match?.groupValues?.getOrNull(1).orEmpty().trim()
+                    if (value.isNotEmpty() && !value.equals("deleted", ignoreCase = true)) {
+                        capturedToken = value
                     }
+                }
+                if (capturedToken != null) {
+                    return capturedToken
                 }
                 val nextLoc = resp.header("Location")
                 if (!nextLoc.isNullOrBlank() && resp.code in 300..399) {
-                    val resolved = resp.request.url.resolve(nextLoc) ?: return null
-                    currentUrl = validateXiaomiHttpsUrl(resolved) ?: return null
+                    val resolved = resp.request.url.resolve(nextLoc) ?: return capturedToken
+                    currentUrl = validateXiaomiHttpsUrl(resolved) ?: return capturedToken
                 } else {
-                    return null
+                    return capturedToken
                 }
             }
         }
-        return null
+        return capturedToken
     }
 
     companion object {
@@ -257,9 +267,8 @@ class XiaomiQrAuthClient(
             "https://account.xiaomi.com/longPolling/loginUrl?sid=xiaomiio&_json=true&_group=DEFAULT&_qrsize=260&locale=en_IN"
         private const val SERVICE_LOGIN_URL =
             "https://account.xiaomi.com/pass/serviceLogin?sid=xiaomiio&_json=true"
-        private const val USER_AGENT =
-            "Android-14-MiCameraTV-1.0.0 APP/com.xiaomi.smarthome APPV/80000"
-        private val SERVICE_TOKEN_REGEX = Regex("""serviceToken=([^;\s]+)""")
+        private const val USER_AGENT = XiaomiCloudApi.USER_AGENT
+        private val SERVICE_TOKEN_REGEX = Regex("""(?:^|;\s*)serviceToken=([^;\s]+)""")
         private val ALLOWED_XIAOMI_DOMAINS = listOf(
             "xiaomi.com",
             "mi.com",
