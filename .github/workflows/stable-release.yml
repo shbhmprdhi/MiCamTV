@@ -87,7 +87,7 @@ jobs:
           VER="${{ steps.meta.outputs.version }}"
           TAG="${{ steps.meta.outputs.tag }}"
           SRC_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-          OUT_APK="MiCamera-TV-v${VER}.apk"
+          OUT_APK="MiCamTV-v${VER}.apk"
           cp "$SRC_APK" "$OUT_APK"
 
           echo "=== APK Size Breakdown ==="
@@ -122,6 +122,6 @@ jobs:
           body: ${{ steps.meta.outputs.notes }}
           make_latest: "true"
           files: |
-            MiCamera-TV-v${{ steps.meta.outputs.version }}.apk
+            MiCamTV-v${{ steps.meta.outputs.version }}.apk
             SHA256SUMS.txt
             update-stable.json

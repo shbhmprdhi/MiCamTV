@@ -181,7 +181,7 @@ class AppUpdater(
     companion object {
         private const val TAG = "AppUpdater"
         const val MANIFEST_URL =
-            "https://github.com/shbhmprdhi/MiCamera-TV/releases/latest/download/update-stable.json"
+            "https://github.com/shbhmprdhi/MiCamTV/releases/latest/download/update-stable.json"
         const val CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
     }
 }

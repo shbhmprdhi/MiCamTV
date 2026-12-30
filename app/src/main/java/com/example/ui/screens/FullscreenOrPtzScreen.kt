@@ -21,13 +21,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ControlCamera
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material3.Icon
@@ -205,8 +205,8 @@ fun FullscreenOrPtzScreen(
                 modifier = Modifier.align(Alignment.Center),
             ) {
                 val icon = when (pulse) {
-                    PtzDirection.LEFT -> Icons.Rounded.KeyboardArrowLeft
-                    PtzDirection.RIGHT -> Icons.Rounded.KeyboardArrowRight
+                    PtzDirection.LEFT -> Icons.AutoMirrored.Rounded.KeyboardArrowLeft
+                    PtzDirection.RIGHT -> Icons.AutoMirrored.Rounded.KeyboardArrowRight
                     PtzDirection.UP -> Icons.Rounded.KeyboardArrowUp
                     PtzDirection.DOWN -> Icons.Rounded.KeyboardArrowDown
                     null -> Icons.Rounded.ControlCamera

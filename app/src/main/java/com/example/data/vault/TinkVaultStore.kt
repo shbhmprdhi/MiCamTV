@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.security.LogSanitizer
 import com.google.crypto.tink.Aead
 import com.google.crypto.tink.KeyTemplates
+import com.google.crypto.tink.RegistryConfiguration
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
 import kotlinx.serialization.encodeToString
@@ -42,7 +43,7 @@ class TinkVaultStore(context: Context) {
                 .withMasterKeyUri(MASTER_KEY_URI)
                 .build()
                 .keysetHandle
-            val created = keysetHandle.getPrimitive(Aead::class.java)
+            val created = keysetHandle.getPrimitive(RegistryConfiguration.get(), Aead::class.java)
             aeadInstance = created
             return created
         }
