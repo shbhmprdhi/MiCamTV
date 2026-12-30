@@ -101,17 +101,39 @@ jobs:
           set -euo pipefail
           printf '%s' "$KS_B64" | tr -d '\n\r ' | base64 --decode > "${GITHUB_WORKSPACE}/release-upload.jks"
 
+      - name: Compute release versionCode
+        id: vercode
+        env:
+          VER: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          VCODE=$(python3 - <<'PY'
+          import os, re
+          ver = os.environ["VER"].lstrip("vV").split("-", 1)[0].split("+", 1)[0]
+          parts = [int(p) for p in re.findall(r"\d+", ver)]
+          major = parts[0] if len(parts) > 0 else 1
+          minor = parts[1] if len(parts) > 1 else 0
+          patch = parts[2] if len(parts) > 2 else 0
+          print(major * 10000 + minor * 100 + patch)
+          PY
+          )
+          echo "vcode=${VCODE}" >> "$GITHUB_OUTPUT"
+          echo "Derived versionCode: ${VCODE} for versionName: ${VER}"
+
       - name: Build signed R8-minified armeabi-v7a release APK
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/release-upload.jks
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VER: ${{ steps.meta.outputs.version }}
+          VCODE: ${{ steps.vercode.outputs.vcode }}
         run: |
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease -PappVersionCode="${VCODE}" -PappVersionName="${VER}" --no-daemon
 
       - name: Package release assets and update manifest
         env:
           VER: ${{ steps.meta.outputs.version }}
+          VCODE: ${{ steps.vercode.outputs.vcode }}
           TAG: ${{ steps.meta.outputs.tag }}
           NOTES: ${{ steps.meta.outputs.notes }}
         run: |
@@ -127,7 +149,6 @@ jobs:
           SHA=$(sha256sum "$OUT_APK" | awk '{print $1}')
           echo "${SHA}  ${OUT_APK}" > SHA256SUMS.txt
 
-          VCODE=$(grep -oE 'versionCode\s*=\s*[0-9]+' app/build.gradle.kts | head -n 1 | grep -oE '[0-9]+')
           export SHA VCODE
           python3 - <<'PY'
           import json, os

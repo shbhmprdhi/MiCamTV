@@ -71,37 +71,148 @@ class AppUpdater(
         try {
             val reqBuilder = Request.Builder()
                 .url(MANIFEST_URL)
+                .header("User-Agent", USER_AGENT)
                 .header("Accept", "application/json")
-            if (!manual && !cachedEtag.isNullOrBlank()) {
+            if (manual) {
+                reqBuilder.header("Cache-Control", "no-cache")
+            } else if (!cachedEtag.isNullOrBlank()) {
                 reqBuilder.header("If-None-Match", cachedEtag)
             }
+            var manifestResult: UpdateCheckResult? = null
+            var newEtag: String? = cachedEtag
+            var shouldTryGitHubApi = false
+            var sawValidManifest = false
+
             httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                if (resp.code == 304) {
-                    return@withContext UpdateCheckResult.UpToDate(cachedEtag)
+                when {
+                    resp.code == 304 -> {
+                        if (!manual) return@withContext UpdateCheckResult.UpToDate(cachedEtag)
+                        shouldTryGitHubApi = true
+                    }
+                    !resp.isSuccessful -> {
+                        shouldTryGitHubApi = true
+                    }
+                    else -> {
+                        val body = resp.body?.string().orEmpty()
+                        newEtag = resp.header("ETag") ?: cachedEtag
+                        val manifest = runCatching { json.decodeFromString<UpdateManifest>(body) }.getOrNull()
+                        if (manifest == null) {
+                            shouldTryGitHubApi = true
+                        } else {
+                            sawValidManifest = true
+                            val newer = UpdateEvaluator.isNewer(
+                                installedVersionCode = BuildConfig.VERSION_CODE,
+                                installedVersionName = BuildConfig.VERSION_NAME,
+                                remote = manifest,
+                                skippedVersionCode = skippedVersionCode,
+                                ignoreSkipped = manual,
+                            )
+                            if (newer) {
+                                manifestResult = UpdateCheckResult.Available(manifest, newEtag)
+                            } else if (manual) {
+                                // Double-check GitHub Releases API on manual tap in case update-stable.json was stale.
+                                shouldTryGitHubApi = true
+                            } else {
+                                manifestResult = UpdateCheckResult.UpToDate(newEtag)
+                            }
+                        }
+                    }
                 }
-                if (!resp.isSuccessful) {
-                    return@withContext UpdateCheckResult.Error("Update server returned HTTP ${resp.code}")
+            }
+
+            if (manifestResult != null) {
+                return@withContext manifestResult!!
+            }
+
+            if (shouldTryGitHubApi) {
+                val fallbackManifest = fetchLatestFromGitHubApi(manual = manual)
+                if (fallbackManifest != null) {
+                    val newer = UpdateEvaluator.isNewer(
+                        installedVersionCode = BuildConfig.VERSION_CODE,
+                        installedVersionName = BuildConfig.VERSION_NAME,
+                        remote = fallbackManifest,
+                        skippedVersionCode = skippedVersionCode,
+                        ignoreSkipped = manual,
+                    )
+                    return@withContext if (newer) {
+                        UpdateCheckResult.Available(fallbackManifest, newEtag)
+                    } else {
+                        UpdateCheckResult.UpToDate(newEtag)
+                    }
                 }
-                val body = resp.body?.string().orEmpty()
-                val newEtag = resp.header("ETag") ?: cachedEtag
-                val manifest = json.decodeFromString<UpdateManifest>(body)
-                val newer = UpdateEvaluator.isNewer(
-                    installedVersionCode = BuildConfig.VERSION_CODE,
-                    installedVersionName = BuildConfig.VERSION_NAME,
-                    remote = manifest,
-                    skippedVersionCode = skippedVersionCode,
-                    ignoreSkipped = manual,
-                )
-                if (newer) {
-                    UpdateCheckResult.Available(manifest, newEtag)
-                } else {
-                    UpdateCheckResult.UpToDate(newEtag)
-                }
+            }
+
+            if (sawValidManifest) {
+                UpdateCheckResult.UpToDate(newEtag)
+            } else {
+                UpdateCheckResult.Error("Unable to read latest release from GitHub")
             }
         } catch (e: Exception) {
             Log.d(TAG, LogSanitizer.sanitize("Update check failed: ${e.message}"))
             UpdateCheckResult.Error("Unable to reach update server")
         }
+    }
+
+    private fun fetchLatestFromGitHubApi(manual: Boolean): UpdateManifest? {
+        val reqBuilder = Request.Builder()
+            .url(GITHUB_API_LATEST_URL)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+        if (manual) {
+            reqBuilder.header("Cache-Control", "no-cache")
+        }
+        val bodyStr = runCatching {
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                resp.body?.string().orEmpty()
+            }
+        }.getOrNull() ?: return null
+
+        val parsed = UpdateEvaluator.parseGitHubRelease(bodyStr) ?: return null
+        if (validateApkDownloadUrl(parsed.apkUrl) == null) return null
+
+        val resolvedSha = parsed.sha256FromDigest ?: parsed.sha256SumsUrl?.let { sumsUrl ->
+            fetchSha256FromSums(sumsUrl, parsed.apkName)
+        } ?: return null
+
+        return UpdateManifest(
+            versionCode = parsed.versionCode,
+            versionName = parsed.versionName,
+            apkUrl = parsed.apkUrl,
+            sha256 = resolvedSha,
+            releaseNotes = parsed.releaseNotes,
+        )
+    }
+
+    private fun fetchSha256FromSums(sumsUrl: String, apkName: String): String? {
+        var currentUrl = validateApkDownloadUrl(sumsUrl) ?: return null
+        val redirectClient = httpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+        for (hop in 0 until MAX_REDIRECT_HOPS) {
+            val req = Request.Builder()
+                .url(currentUrl)
+                .header("User-Agent", USER_AGENT)
+                .get()
+                .build()
+            val resp = runCatching { redirectClient.newCall(req).execute() }.getOrNull() ?: return null
+            if (resp.code in 300..399) {
+                val nextLoc = resp.header("Location")
+                resp.close()
+                val resolved = nextLoc?.let { currentUrl.resolve(it) } ?: return null
+                currentUrl = validateApkDownloadUrl(resolved) ?: return null
+            } else {
+                resp.use {
+                    if (!it.isSuccessful) return null
+                    val body = it.body?.string().orEmpty()
+                    if (body.length > 64 * 1024) return null
+                    return UpdateEvaluator.parseSha256Sums(body, apkName)
+                }
+            }
+        }
+        return null
     }
 
     suspend fun downloadAndVerify(
@@ -136,7 +247,11 @@ class AppUpdater(
             var currentUrl: HttpUrl = safeInitialUrl
             var response: okhttp3.Response? = null
             for (hop in 0 until MAX_REDIRECT_HOPS) {
-                val req = Request.Builder().url(currentUrl).get().build()
+                val req = Request.Builder()
+                    .url(currentUrl)
+                    .header("User-Agent", USER_AGENT)
+                    .get()
+                    .build()
                 val resp = redirectClient.newCall(req).execute()
                 if (resp.code in 300..399) {
                     val nextLoc = resp.header("Location")
@@ -223,6 +338,9 @@ class AppUpdater(
         private const val MAX_APK_BYTES = 100L * 1024L * 1024L
         const val MANIFEST_URL =
             "https://github.com/shbhmprdhi/MiCamTV/releases/latest/download/update-stable.json"
+        const val GITHUB_API_LATEST_URL =
+            "https://api.github.com/repos/shbhmprdhi/MiCamTV/releases/latest"
+        private val USER_AGENT = "MiCamTV/${BuildConfig.VERSION_NAME} (Android TV)"
         const val CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
 
         private val ALLOWED_RELEASE_ASSET_HOSTS = setOf(

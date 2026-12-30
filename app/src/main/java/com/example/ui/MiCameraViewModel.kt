@@ -751,7 +751,11 @@ class MiCameraViewModel(
                 )
                 vaultStore.save(vaultState)
                 if (manual) {
-                    _uiState.update { it.copy(toastMessage = "You are on the latest version") }
+                    _uiState.update {
+                        it.copy(
+                            toastMessage = "You are on the latest version (v${com.example.BuildConfig.VERSION_NAME})",
+                        )
+                    }
                 }
             }
             UpdateCheckResult.Throttled -> Unit

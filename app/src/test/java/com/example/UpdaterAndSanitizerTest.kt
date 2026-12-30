@@ -58,6 +58,89 @@ class UpdaterAndSanitizerTest {
     }
 
     @Test
+    fun updater_derivesMonotonicVersionCodeFromSemver() {
+        assertEquals(10_000, UpdateEvaluator.deriveVersionCode("1.0.0"))
+        assertEquals(10_001, UpdateEvaluator.deriveVersionCode("v1.0.1"))
+        assertEquals(10_203, UpdateEvaluator.deriveVersionCode("V1.2.3-beta1"))
+        assertEquals(0, UpdateEvaluator.deriveVersionCode("release-2026"))
+        assertEquals(0, UpdateEvaluator.deriveVersionCode(""))
+    }
+
+    @Test
+    fun updater_parsesGitHubReleaseWithDigestAndSumsFallback() {
+        val digestHex = "a".repeat(64)
+        val withDigest = """
+            {
+              "tag_name": "v1.0.2",
+              "body": null,
+              "assets": [
+                {
+                  "name": "MiCamTV-v1.0.2.apk",
+                  "browser_download_url": "https://github.com/shbhmprdhi/MiCamTV/releases/download/v1.0.2/MiCamTV-v1.0.2.apk",
+                  "digest": "sha256:${digestHex.uppercase()}"
+                },
+                {
+                  "name": "SHA256SUMS.txt",
+                  "browser_download_url": "https://github.com/shbhmprdhi/MiCamTV/releases/download/v1.0.2/SHA256SUMS.txt"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedDigest = UpdateEvaluator.parseGitHubRelease(withDigest)
+        assertNotNull(parsedDigest)
+        assertEquals("1.0.2", parsedDigest!!.versionName)
+        assertEquals(10_002, parsedDigest.versionCode)
+        assertEquals("", parsedDigest.releaseNotes)
+        assertEquals("MiCamTV-v1.0.2.apk", parsedDigest.apkName)
+        assertEquals(digestHex, parsedDigest.sha256FromDigest)
+        assertNotNull(parsedDigest.sha256SumsUrl)
+
+        val withoutDigest = """
+            {
+              "tag_name": "v1.0.3",
+              "body": "Bug fixes",
+              "assets": [
+                {
+                  "name": "MiCamTV-v1.0.3.apk",
+                  "browser_download_url": "https://github.com/shbhmprdhi/MiCamTV/releases/download/v1.0.3/MiCamTV-v1.0.3.apk",
+                  "digest": null
+                },
+                {
+                  "name": "SHA256SUMS.txt",
+                  "browser_download_url": "https://github.com/shbhmprdhi/MiCamTV/releases/download/v1.0.3/SHA256SUMS.txt"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedSums = UpdateEvaluator.parseGitHubRelease(withoutDigest)
+        assertNotNull(parsedSums)
+        assertEquals("Bug fixes", parsedSums!!.releaseNotes)
+        assertNull(parsedSums.sha256FromDigest)
+        assertEquals(
+            "https://github.com/shbhmprdhi/MiCamTV/releases/download/v1.0.3/SHA256SUMS.txt",
+            parsedSums.sha256SumsUrl,
+        )
+
+        assertNull(UpdateEvaluator.parseGitHubRelease("""{"tag_name":"v1.0.4","assets":[]}"""))
+        assertNull(UpdateEvaluator.parseGitHubRelease("not-json"))
+    }
+
+    @Test
+    fun updater_parsesSha256SumsMatchingTargetApk() {
+        val goodHash = "0123456789abcdef".repeat(4)
+        val otherHash = "fedcba9876543210".repeat(4)
+        val sumsText = """
+            $otherHash  other-file.apk
+            ${goodHash.uppercase()} *./MiCamTV-v1.0.3.apk
+            invalidhash  MiCamTV-v1.0.3.apk
+        """.trimIndent()
+
+        assertEquals(goodHash, UpdateEvaluator.parseSha256Sums(sumsText, "MiCamTV-v1.0.3.apk"))
+        assertNull(UpdateEvaluator.parseSha256Sums(sumsText, "missing.apk"))
+        assertNull(UpdateEvaluator.parseSha256Sums("short MiCamTV-v1.0.3.apk", "MiCamTV-v1.0.3.apk"))
+    }
+
+    @Test
     fun auth_restrictsUrlsToHttpsXiaomiDomainsAndSanitizesCookies() {
         assertNotNull(XiaomiQrAuthClient.validateXiaomiHttpsUrl("https://account.xiaomi.com/longPolling/loginUrl"))
         assertNotNull(XiaomiQrAuthClient.validateXiaomiHttpsUrl("https://i2.api.io.mi.com/app/v2/home/device_list_page"))
